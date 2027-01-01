@@ -240,18 +240,22 @@ export function lampVolume(){
   if(!beamPixels){
     beamPixels=new Uint8Array(w*h*4);
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-      const x=((i+.5)/w-.5)*8,down=6.8-(j+.5)/h*9;
+      const u=(i+.5)/w,v=(j+.5)/h;
+      const x=(u-.5)*7.2,down=6.9-v*8.8;
       const r2=x*x+down*down;
-      const core=.91*Math.exp(-r2*1.63)+.5*Math.exp(-r2*11);
+      // Smooth edge fade prevents rectangular quad clipping in thick rain haze.
+      const edge=Math.sin(Math.PI*u)*Math.sin(Math.PI*v);
+      const edgeMask=Math.min(1,edge*edge*2.4);
+      const core=(.78*Math.exp(-r2*2.2)+.62*Math.exp(-r2*14))*edgeMask;
       let scatter=0;
       if(down>0){
-        const width=.38+down*.52;
+        const width=.32+down*.46;
         for(let k=0;k<16;k++){
-          const z=(k+.5)*.24;
+          const z=(k+.5)*.22;
           const radius2=x*x+z*z;
-          scatter+=.48*Math.exp(-2.2*radius2/(width*width))/(1+r2+z*z);
+          scatter+=.42*Math.exp(-2.6*radius2/(width*width))/(1.2+r2+z*z);
         }
-        scatter*=Math.min(1,down*4,6.8-down);
+        scatter*=Math.min(1,down*3.8,6.7-down)*edgeMask;
       }
       const p=4*(j*w+i);
       beamPixels[p]=255*Math.min(1,core);

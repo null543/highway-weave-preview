@@ -92,11 +92,13 @@ class Ribbon {
 
   update(scroll) {
     const {positions:p,uvs,curve,uvScale,width,offsetX}=this;
+    const tile=uvScale?1/uvScale:0;
+    const s0=uvScale?((scroll%tile)+tile)%tile:0;
     for(let i=0;i<curve.length;i++){
       const x=curve[i]+offsetX;
       p[6*i]=x-width;
       p[6*i+3]=x+width;
-      if(uvScale)uvs[i*4+1]=uvs[i*4+3]=(scroll-p[i*6+2])*uvScale;
+      if(uvScale)uvs[i*4+1]=uvs[i*4+3]=(s0-p[i*6+2])*uvScale;
     }
     this.geometry.attributes.position.needsUpdate=true;
     if(uvScale)this.geometry.attributes.uv.needsUpdate=true;
@@ -294,10 +296,11 @@ export class Highway {
     this.heads = new THREE.InstancedMesh(headGeo, this.headMat, LAMP_COUNT);
 
 
-    halo.color.setHex(0xffcc88);
-    this.halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(8,9).translate(0,-2.3,0),halo,LAMP_COUNT);
+    halo.color.setHex(0xffc982);
+    this.halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(7.2,8.8).translate(0,-2.45,0),halo,LAMP_COUNT);
     const streak=halo.clone();
     streak.map=glintTexture();
+    streak.color.setHex(0xffbe74);
     this.haze={value:0};
     halo.onBeforeCompile=shader=>{
       shader.uniforms.hwHaze=this.haze;
@@ -306,7 +309,7 @@ export class Highway {
         diffuseColor.a*=beam.x+hwHaze*beam.y;
       `);
     };
-    const streakGeo=new THREE.PlaneGeometry(.91,15).rotateX(-Math.PI/2);
+    const streakGeo=new THREE.PlaneGeometry(.82,11).rotateX(-Math.PI/2);
     this.streaks=new THREE.InstancedMesh(streakGeo,streak,LAMP_COUNT);
     this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.145,.09,.44),
       new THREE.MeshBasicMaterial({color:0xffffff}),LAMP_COUNT);
@@ -411,10 +414,15 @@ export class Highway {
       this.matrix.makeTranslation(centre + poleX - side * 2.1, 6.78, z);
       if(side>0 && Math.abs(d)<Math.abs(nearest))nearest=d;
       this.heads.setMatrixAt(i, this.matrix);
-      if(tunnelAt(this.scroll+d)>=0)this.matrix.makeScale(0,0,0);
+      const inTunnel=tunnelAt(this.scroll+d)>=0;
+      if(inTunnel||d<2.2)this.matrix.makeScale(0,0,0);
       this.halos.setMatrixAt(i,this.matrix);
-      this.matrix.makeRotationY(-Math.atan(this.slopeAt(d)));
-      this.matrix.setPosition(centre+side*(ROAD_HALF-.68),.032,z);
+      if(inTunnel){
+        this.matrix.makeScale(0,0,0);
+      }else{
+        this.matrix.makeRotationY(-Math.atan(this.slopeAt(d)));
+        this.matrix.setPosition(centre+side*(ROAD_HALF-.4),.028,z);
+      }
       this.streaks.setMatrixAt(i,this.matrix);
     }
     this.markers.instanceMatrix.needsUpdate=true;
@@ -448,9 +456,9 @@ export class Highway {
     this.headMat.color.copy(this.lampOff).lerp(this.lampOn, s.lamp);
     this.halos.instanceMatrix.needsUpdate=this.streaks.instanceMatrix.needsUpdate=true;
     this.halos.visible=s.lamp+t>.04;
-    this.halos.material.opacity=s.lamp*(.52+.32*s.rain);
-    this.haze.value=.055+.52*s.rain+.25*Math.max(0,1-s.fogFar/190);
+    this.halos.material.opacity=s.lamp*(.46+.28*s.rain);
+    this.haze.value=.045+.48*s.rain+.22*Math.max(0,1-s.fogFar/190);
     this.streaks.visible=s.wet*s.lamp>.02;
-    this.streaks.material.opacity=.66*s.lamp*s.wet;
+    this.streaks.material.opacity=.34*s.lamp*s.wet;
   }
 }

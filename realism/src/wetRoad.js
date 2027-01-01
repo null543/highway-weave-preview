@@ -55,8 +55,10 @@ export class WetRoad{
     const px=eye.x+dx*ratio,pz=eye.z+dz*ratio;
     const centre=this.road.xAt(-pz),abs=Math.abs(px-centre);
     if(abs>5.28)return;
-    const scale=Math.min(1,-dz/7)*(1-Math.max(0,(-dz-70)/80));
+    const scale=Math.min(1,-dz/6.5)*(1-Math.max(0,(-dz-118)/32));
     if(scale<=0)return;
+    const edgeFade=1-THREE.MathUtils.smoothstep(abs,4.25,5.28);
+    if(edgeFade<=0.01)return;
     const surface=this.road.scroll-pz;
     if(city&&(tunnelAt(surface)>=0||bayOffset(surface)>=0))return;
     const pose=this.pose,mesh=this.mesh;
@@ -68,7 +70,7 @@ export class WetRoad{
     pose.scale.set(Math.min(width,room*2.7),1,Math.min(length,2*room/(.07+cross),-dz*.88));
     pose.updateMatrix();
     mesh.setMatrixAt(mesh.count,pose.matrix);
-    mesh.setColorAt(mesh.count++,this.tint.copy(color).multiplyScalar(power*scale));
+    mesh.setColorAt(mesh.count++,this.tint.copy(color).multiplyScalar(power*scale*edgeFade));
   }
   car(group,kind){
     if(!group.visible||group.position.z>this.eye.z-2.4)return;
@@ -104,7 +106,7 @@ export class WetRoad{
     }
     for(let i=0;i<road.lampD.length;i+=2){
       const d=road.lampD[i],abs=road.scroll+d;
-      if(d<0||d>140)continue;
+      if(d < -this.eye.z-2 || d > 145)continue;
       if(bayOffset(abs)>=0){
         for(const side of [-1,1]){
           this.project(road.xAt(d)+side*5.2,2.4,-d,side<0?bayCyan:bayViolet,1.15,13,.58);
