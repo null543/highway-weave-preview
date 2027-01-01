@@ -58,8 +58,12 @@ export class RearView {
     g.clearRect(0,0,384,104);
     g.save();
     g.beginPath();g.roundRect(0,0,384,104,19);g.clip();
-    g.fillStyle='#10141d';g.fillRect(0,0,384,104);
-    g.beginPath();g.roundRect(6,6,372,92,14);g.clip();
+    g.fillStyle='#0d111a';g.fillRect(0,0,384,104);
+    g.strokeStyle='#242c3c';g.lineWidth=3;
+    g.beginPath();g.roundRect(1.5,1.5,381,101,18);g.stroke();
+    g.fillStyle='#2ef28a';
+    g.beginPath();g.arc(192,100,1.6,0,Math.PI*2);g.fill();
+    g.beginPath();g.roundRect(5,5,374,94,15);g.clip();
     const sky=g.createLinearGradient(0,0,0,48);
     sky.addColorStop(0,tube?'#131a23':s.skyTop.getStyle());
     sky.addColorStop(1,tube?'#717985':s.skyHorizon.getStyle());

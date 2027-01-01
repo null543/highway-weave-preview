@@ -12,13 +12,39 @@ import { instrumentTexture } from './textures.js';
 export function createInterior() {
   const group = new THREE.Group();
 
+  // Fine-grain Alcantara/leather dash top texture with contrast saddle stitching.
+  const dashCanvas = document.createElement('canvas');
+  dashCanvas.width = 256;
+  dashCanvas.height = 256;
+  const dg = dashCanvas.getContext('2d');
+  dg.fillStyle = '#151821';
+  dg.fillRect(0, 0, 256, 256);
+  let dashSeed = 4073;
+  const dRand = () => ((dashSeed = Math.imul(dashSeed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  for (let i = 0; i < 4200; i++) {
+    const shade = dRand() > 0.5 ? '#20253240' : '#0b0e1455';
+    dg.fillStyle = shade;
+    dg.fillRect(dRand() * 256, dRand() * 256, 2, 2);
+  }
+  dg.fillStyle = '#c87248';
+  for (let x = 0; x < 256; x += 8) {
+    dg.fillRect(x, 232, 4.5, 1.5);
+    dg.fillRect(x, 239, 4.5, 1.5);
+  }
+  const dashTex = new THREE.CanvasTexture(dashCanvas);
+  dashTex.colorSpace = THREE.SRGBColorSpace;
+  dashTex.wrapS = THREE.RepeatWrapping;
+  dashTex.repeat.x = 3;
+
   const mats = {
     dash: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.82 }),
+    dashTop: new THREE.MeshStandardMaterial({ map: dashTex, roughness: 0.78, metalness: 0.06 }),
     trim: new THREE.MeshStandardMaterial({ color: 0x242832, roughness: 0.5, metalness: 0.25 }),
     roof: new THREE.MeshStandardMaterial({ color: 0x1a1c23, roughness: 0.95 }),
     wheel: new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.68 }),
     dials: new THREE.MeshBasicMaterial({ map: instrumentTexture() }),
-    wiper: new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.8 })
+    wiper: new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.8 }),
+    startBtn: new THREE.MeshStandardMaterial({ color: 0xd92634, emissive: 0x4a080d, roughness: 0.35, metalness: 0.3 })
   };
 
   const part = (geometry, material, x, y, z) => {
@@ -30,21 +56,34 @@ export function createInterior() {
 
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
-  // Dashboard: the body of it, then the padded top that the eye looks over.
+  // Dashboard: the body of it, then the stitched Alcantara padded top.
   part(box(1.66, 0.3, 0.45), mats.dash, 0, 0.78, -0.58);
-  part(box(1.62, 0.05, 0.5), mats.dash, 0, 0.945, -0.57);
+  part(box(1.62, 0.05, 0.5), mats.dashTop, 0, 0.945, -0.57);
+
+  // Flush windshield defroster slots and center-channel speaker grille.
+  for (const dx of [-0.32, 0.34]) {
+    part(box(0.42, 0.005, 0.036), mats.wiper, dx, 0.971, -0.73);
+  }
+  part(box(0.232, 0.004, 0.122), mats.trim, 0.14, 0.970, -0.63);
+  part(box(0.22, 0.006, 0.11), mats.wiper, 0.14, 0.971, -0.63);
 
   // Instrument binnacle in front of the driver.
   part(box(0.46, 0.12, 0.17), mats.dash, -0.3, 1.0, -0.7);
   const dials = part(new THREE.PlaneGeometry(0.36, 0.13), mats.dials, -0.3, 0.995, -0.602);
   dials.rotation.x = -0.35;
 
-  // Centre console and gear lever, down to the right of the seat.
+  // Modern GT centre console: metallic deck, compact selector, drive dial and start button.
   part(box(0.24, 0.36, 1.1), mats.dash, 0.1, 0.58, 0.0);
   part(box(0.26, 0.05, 0.5), mats.trim, 0.1, 0.78, -0.2);
-  const lever = part(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 8), mats.trim, 0.1, 0.88, -0.18);
-  lever.rotation.x = 0.15;
-  part(new THREE.SphereGeometry(0.035, 10, 8), mats.trim, 0.1, 0.97, -0.19);
+  part(box(0.25, 0.012, 0.56), mats.wiper, 0.1, 0.808, -0.16);
+  const selector = part(box(0.048, 0.065, 0.06), mats.wheel, 0.1, 0.855, -0.19);
+  selector.rotation.x = 0.18;
+  const cap = part(box(0.044, 0.012, 0.05), mats.trim, 0.1, 0.888, -0.185);
+  cap.rotation.x = 0.18;
+  part(new THREE.CylinderGeometry(0.026, 0.028, 0.016, 20), mats.trim, 0.1, 0.822, -0.06);
+  part(new THREE.TorusGeometry(0.027, 0.0025, 6, 24).rotateX(Math.PI / 2), mats.trim, 0.1, 0.829, -0.06);
+  part(new THREE.CylinderGeometry(0.017, 0.017, 0.007, 16), mats.trim, 0.02, 0.816, -0.27);
+  part(new THREE.CylinderGeometry(0.014, 0.014, 0.009, 16), mats.startBtn, 0.02, 0.818, -0.27);
 
   // Steering wheel: rim, spokes, hub. The whole group turns on its own Z.
   const wheel = new THREE.Group();
@@ -125,13 +164,22 @@ export function createInterior() {
   part(box(0.009, 0.064, 0.017), alloy, 0.105, 0.888, -0.327);
   part(box(1.58, 0.004, 0.008), thread, 0, 0.931, -0.319);
 
-  // A-pillars framing the windscreen.
+  // A-pillars framing the windscreen, inner weather seals and tweeter pods.
   const pillar = (side) => {
     const mesh = new THREE.Mesh(box(0.075, 0.68, 0.1), mats.roof);
     mesh.position.set(side * 0.74, 1.225, -0.59);
     mesh.rotation.x = 0.6;
     mesh.rotation.z = side * 0.215;
     group.add(mesh);
+
+    const seal = new THREE.Mesh(box(0.022, 0.68, 0.03), mats.wiper);
+    seal.position.set(side * 0.7, 1.225, -0.62);
+    seal.rotation.x = 0.6;
+    seal.rotation.z = side * 0.215;
+    group.add(seal);
+
+    part(new THREE.CylinderGeometry(0.027, 0.029, 0.02, 16).rotateX(Math.PI / 2), mats.wiper, side * 0.79, 1.045, -0.49);
+    part(new THREE.TorusGeometry(0.024, 0.0025, 6, 20), alloy, side * 0.79, 1.045, -0.478);
   };
   pillar(-1);
   pillar(1);
@@ -140,10 +188,12 @@ export function createInterior() {
   part(box(1.7, 0.1, 0.2), mats.roof, 0, 1.56, -0.46);
   part(box(1.7, 0.07, 1.9), mats.roof, 0, 1.6, 0.35);
 
-  // Door cards and sills along both sides.
+  // Door cards, sills, armrests and satin alloy handles along both sides.
   for (const side of [-1, 1]) {
     part(box(0.05, 0.5, 1.7), mats.dash, side * 0.87, 0.72, 0.25);
     part(box(0.08, 0.05, 1.7), mats.trim, side * 0.85, 0.99, 0.25);
+    part(box(0.08, 0.065, 0.95), mats.wheel, side * 0.825, 0.78, -0.05);
+    part(box(0.022, 0.024, 0.13), alloy, side * 0.835, 0.915, -0.26);
   }
 
   const hood=createHood();

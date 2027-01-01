@@ -51,8 +51,11 @@ export class Windscreen{
     this.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
     group.add(this.mesh);
   }
-  update(dt,rain,speed,sweep){
+  update(dt,rain,speed,sweep,tint){
     const {mesh,drops,matrix}=this;
+    if(tint&&rain>0){
+      mesh.material.color.setHex(0xffffff).lerp(tint,.32);
+    }
     this.credit+=dt*rain*(120+speed*3);
     const spawn=Math.floor(this.credit);
     this.credit-=spawn;

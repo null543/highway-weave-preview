@@ -133,7 +133,7 @@ export class Cockpit {
     this.interior.wiperR.rotation.z = sweep;
     if(this.cabin.visible&&(rain>.03||this.glass)){
       this.glass??=new Windscreen(this.interior);
-      this.glass.update(dt,rain,speed,sweep);
+      this.glass.update(dt,rain,speed,sweep,this.highway.wash?.color);
     }else if(this.glass){
       this.glass.drops.length=0;
       this.glass.previous=sweep;
@@ -224,7 +224,8 @@ function fitSportCabin({group, wheel}, highway) {
   wheel.position.y = .844;
   const metal = new THREE.MeshStandardMaterial({color:0xc6cbd2, metalness:.38, roughness:.24});
   const black = new THREE.MeshBasicMaterial({color:0x080c12});
-  const ambientBase = new THREE.Color(cabinAccent(profile().cabin));
+  const ambientHex = cabinAccent(profile().cabin);
+  const ambientBase = new THREE.Color(ambientHex);
   const metalBase = new THREE.Color(0x58606b);
   const shiftTone = new THREE.Color(0xff4a2b);
   const boostTone = new THREE.Color(0x88f4ff);
@@ -296,6 +297,36 @@ function fitSportCabin({group, wheel}, highway) {
     if(y===1.56 || y===1.6) part.position.y+=.11;
     if(y===.931) part.visible=false;
   }
+  // Wrap-around ambient LED piping along door sills and centre console edges.
+  for(const side of [-1,1]){
+    put(group,box(.006,.005,1.05),light,side*.842,.962,-.1);
+    put(group,box(.005,.004,.56),light,.1+side*.126,.812,-.16);
+    const visor=put(group,box(.44,.02,.13),new THREE.MeshStandardMaterial({color:0x151820,roughness:.9}),side*.37,1.645,-.39);
+    visor.rotation.x=.12;
+  }
+  // Overhead dome/SOS console tucked into the raised headliner.
+  put(group,box(.16,.024,.11),new THREE.MeshStandardMaterial({color:0x14171f,roughness:.75}),0,1.645,-.35);
+  const mapLight=new THREE.MeshBasicMaterial({color:0xffe2b0});
+  for(const side of [-1,1])put(group,box(.018,.004,.01),mapLight,side*.045,1.632,-.365);
+  // Subtle exterior left wing mirror visible outside the A-pillar.
+  const housingMat=new THREE.MeshStandardMaterial({color:0x12151c,roughness:.42,metalness:.4});
+  put(group,box(.09,.024,.04),housingMat,-.82,1.0,-.78);
+  put(group,box(.16,.085,.09),housingMat,-.91,1.02,-.78);
+  put(group,new THREE.PlaneGeometry(.13,.068),new THREE.MeshBasicMaterial({color:0x586b88}),-.91,1.02,-.734);
+  // Sequential 7-LED shift-light strip mounted across the top arc of the steering rim.
+  const shiftLeds=[];
+  const ledOff=new THREE.Color(0x141820);
+  const ledColors=[0x2dff88,0x2dff88,0xffb82e,0xffb82e,0xffb82e,0xff2e38,0xff2e38].map(c=>new THREE.Color(c));
+  const ledCyan=new THREE.Color(0x5aeaff);
+  const ledRed=new THREE.Color(0xff2e38);
+  const ledWhite=new THREE.Color(0xffffff);
+  for(let i=0;i<7;i++){
+    const a=-.3+.1*i;
+    const mat=new THREE.MeshBasicMaterial({color:ledOff.clone()});
+    const led=put(wheel,box(.011,.0045,.004),mat,Math.sin(a)*.181,Math.cos(a)*.181,.022);
+    led.rotation.z=-a;
+    shiftLeds.push(mat);
+  }
   const graphite=new THREE.MeshStandardMaterial({color:0x242932,emissive:0x101217,roughness:.48});
   function trim(parent,w,h,r,x,y,z,mat) {
     const shape=new THREE.Shape();
@@ -320,7 +351,7 @@ function fitSportCabin({group, wheel}, highway) {
     c.fillStyle='#ffffff12'; c.fillRect(i,j,3,1);
   }
   const wash=c.createLinearGradient(0,0,0,128);
-  wash.addColorStop(0,'#010309fa'); wash.addColorStop(.15,'#69dfff45');
+  wash.addColorStop(0,'#010309fa'); wash.addColorStop(.15,ambientHex+'45');
   wash.addColorStop(.5,'#00000000'); wash.addColorStop(1,'#030405ef');
   c.fillStyle=wash; c.fillRect(0,0,512,128);
   c.fillStyle='#b49c82';
@@ -362,23 +393,23 @@ function fitSportCabin({group, wheel}, highway) {
   texture.generateMipmaps=false;
   texture.minFilter=THREE.LinearFilter;
   put(panel,new THREE.PlaneGeometry(.768,.144),new THREE.MeshBasicMaterial({map:texture}),.19,0,.012);
-  const blue='#70dfff', white='#f0f7ff', red='#ff573e';
+  const blue=ambientHex, white='#f0f7ff', red='#ff4738', nitro='#66f2ff';
   const gradient=g.createLinearGradient(0,0,0,192);
-  gradient.addColorStop(0,'#203245'); gradient.addColorStop(.6,'#060a10'); gradient.addColorStop(1,'#102336');
+  gradient.addColorStop(0,'#0b111c'); gradient.addColorStop(.55,'#03050a'); gradient.addColorStop(1,'#070d16');
   function text(str,x,y,size,color=white) {
     g.fillStyle=color; g.font=`600 ${size}px sans-serif`; g.textAlign='center'; g.fillText(str,x,y);
   }
-  function gauge(x,value,max,label) {
+  function gauge(x,value,max,label,accent) {
     g.save(); g.translate(x,96);
     const start=2.35, sweep=4.72;
     for(let i=0;i<=40;i++) {
       g.save(); g.rotate(start+sweep*i/40);
-      g.fillStyle=i>=34?red:i<=40*value/max?blue:'#647585';
+      g.fillStyle=i>=34?red:i<=40*value/max?accent:'#2c3846';
       g.fillRect(i%5?76:68,-1.5,i%5?7:15,3); g.restore();
     }
     g.save(); g.rotate(start+sweep*Math.min(1,value/max));
     g.fillStyle=red; g.fillRect(48,-2,38,4); g.restore();
-    text(Math.round(value),0,12,39); text(label,0,38,15,blue); g.restore();
+    text(Math.round(value),0,12,39); text(label,0,38,15,accent); g.restore();
   }
   let nextDraw=0;
   return (dt,kmh,time,{gear,previous,shift,rpm},boost)=>{
@@ -386,29 +417,54 @@ function fitSportCabin({group, wheel}, highway) {
     paddles[0].rotation.x=previous>gear?pulse*.32:0;
     paddles[1].rotation.x=previous<gear?pulse*.32:0;
     light.color.copy(ambientBase).lerp(boostTone,Math.min(1,boost)*.6).lerp(shiftTone,pulse*.9);
-    const wash=highway?.wash;
-    if(wash){
-      const level=Math.min(1,(wash.intensity||0)/63)*.36;
-      metal.emissive.copy(metalBase).lerp(wash.color,level);
+    const redFlash=(rpm>7250||pulse>.25)&&Math.floor(time*18)%2===0;
+    const sweepIdx=Math.floor((time*14)%7);
+    for(let i=0;i<7;i++){
+      if(boost>.25){
+        const d=Math.abs(i-3)===Math.abs(sweepIdx-3);
+        shiftLeds[i].color.copy(d?ledWhite:ledCyan);
+      }else if(redFlash){
+        shiftLeds[i].color.copy(pulse>.25?ledWhite:ledRed);
+      }else{
+        const on=rpm>=5200+i*375;
+        shiftLeds[i].color.copy(on?ledColors[i]:ledOff);
+      }
+    }
+    const washLight=highway?.wash;
+    if(washLight){
+      const level=Math.min(1,(washLight.intensity||0)/63)*.36;
+      metal.emissive.copy(metalBase).lerp(washLight.color,level);
     }
     if(time<nextDraw) return;
     nextDraw=time+.04;
+    const isBoost=boost>.2;
+    const accent=isBoost?nitro:blue;
     g.fillStyle=gradient; g.fillRect(0,0,1024,192);
-    gauge(101,kmh,350,'km/h'); gauge(417,rpm,8000,'RPM');
-    text(boost>.2?'NITRO':'SPORT',259,38,19,boost>.2?red:blue);
+    // Subtle horizontal OLED scanlines and top accent hairline.
+    g.fillStyle='#ffffff08';
+    for(let y=24;y<192;y+=24)g.fillRect(0,y,1024,1);
+    g.fillStyle=accent;
+    g.fillRect(0,0,1024,2.5);
+    gauge(101,kmh,350,'km/h',accent); gauge(417,rpm,8000,'RPM',accent);
+    text(isBoost?'NITRO':'SPORT',259,38,19,isBoost?nitro:accent);
     g.save(); g.beginPath(); g.rect(192,45,135,88); g.clip();
     const offset=(previous<gear?1:-1)*shift/.32*88;
     if(shift) text('D'+previous,259,113+offset-Math.sign(offset)*88,59);
     text('D'+gear,259,113+offset,59,pulse>.25?red:white); g.restore();
     for(let i=0;i<9;i++) {
-      g.fillStyle=i<gear?blue:'#384651'; g.fillRect(202+i*13,151,10,5);
+      g.fillStyle=i<gear?accent:'#1f2a38'; g.fillRect(202+i*13,151,10,5);
     }
-    text(boost>.2?'NITRO   /   ACTIVE':'DYNAMIC   /   SPORT',770,46,23,boost>.2?blue:white);
+    // Right telemetry panel: live turbo bar + stepped RPM equalizer.
+    const barVal=Math.min(2.1,Math.max(0,(rpm-2200)/5600*1.15+(kmh/320)*.2+boost*.75));
+    text(isBoost?'NITRO   /   ACTIVE':'BOOST   /   '+barVal.toFixed(1)+' BAR',770,40,21,isBoost?nitro:white);
+    g.fillStyle='#182230'; g.fillRect(570,52,412,7);
+    g.fillStyle=isBoost?nitro:barVal>1.2?red:accent;
+    g.fillRect(570,52,Math.min(1,barVal/2)*412,7);
     for(let i=0;i<32;i++) {
-      g.fillStyle=i<rpm/8000*32?(i>24?red:blue):'#27394a';
-      g.fillRect(570+i*13,116-i,9,16+i);
+      g.fillStyle=i<rpm/8000*32?(i>24?red:accent):'#1b2635';
+      g.fillRect(570+i*13,128-i*.8,9,14+i*.8);
     }
-    text('9 SPEED     •     AUTOMATIC',770,167,17,blue);
+    text('SHUTOKO GT   •   9-SPEED DCT',770,170,15,accent);
     texture.needsUpdate=true;
   };
 }
