@@ -127,6 +127,7 @@ export class Highway {
 
     this.buildRoad();
     this.light=new RoadLight();
+    this.light.surface=this.roadMat.map;
     this.light.bind(this.roadMat,'asphalt');
     this.light.bind(this.lineMat,'stripe');
     this.light.bind(this.railMat,'rail');

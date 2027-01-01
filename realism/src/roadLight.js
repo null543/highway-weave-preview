@@ -56,6 +56,10 @@ export class RoadLight {
         shader.uniforms.hwOffset=rig.offset;
         shader.fragmentShader='uniform sampler2D hwFrontage; uniform float hwOffset;\n'+shader.fragmentShader;
       }
+      if(type==='stripe'&&rig.surface){
+        shader.uniforms.hwSurface={value:rig.surface};
+        shader.fragmentShader='uniform sampler2D hwSurface;\n'+shader.fragmentShader;
+      }
       shader.uniforms.hwBeam={value:rig.beam};
       shader.uniforms.hwStreet={value:rig.street};
       shader.uniforms.hwRoute={value:rig.route};
@@ -77,8 +81,11 @@ export class RoadLight {
       `);
       if(type==='shoulder')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb*=.11+.16*texture2D(map,vMapUv).g;');
       if(type==='asphalt')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-        vec3 surface=texture2D(map,vMapUv).rgb;
+        vec4 surface4=texture2D(map,vMapUv);
+        vec3 surface=surface4.rgb;
+        float tarMask=surface4.a;
         diffuseColor.rgb*=vec3(.042,.046,.056);
+        diffuseColor.a=1.;
       `);
       shader.fragmentShader=`
         varying vec3 hwPos;
@@ -123,43 +130,65 @@ const common=`
 `;
 const effects={
   asphalt:`
-    // The texture stores mineral grain, long-range repairs and surface water.
+    // The texture stores mineral grain (R), repaving/roughness (G), water (B) and tar cracks (A).
     float roadLat=(vMapUv.x-.5)*9.6;
-    float grit=texture2D(map,vMapUv*vec2(4.,6.)).r;
-    float track=abs(fract(vMapUv.x*4.)-.5);
-    float wear=1.-smoothstep(.035,.154,abs(track-.301));
-    float tooth=.46+.58*surface.r+.42*grit;
-    float water=hwBeam.w*smoothstep(.16,.80,surface.b+.18*wear);
-    float aggregate=tooth*(.64+.68*surface.g)*(1.-.22*wear);
+    float nearDetail=1.-smoothstep(14.,54.,ahead);
+    float seamFade=1.-smoothstep(20.,74.,ahead);
+    // Fade high-frequency grit with distance to prevent high-speed moire flicker.
+    float gritRaw=texture2D(map,vMapUv*vec2(4.,6.)).r;
+    float grit=mix(.52,gritRaw,nearDetail);
+    // Dual polished tire tracks per 2.4 m lane (+/-0.72 m from lane centre).
+    float laneLocal=mod(roadLat+4.8,2.4)-1.2;
+    float trackDist=abs(abs(laneLocal)-.70);
+    float wearMod=.82+.18*sin(sMod*.17+roadLat*.9);
+    float wear=(1.-smoothstep(.05,.24,trackDist))*wearMod;
+    // Dark subtle oil-drip centre band down the middle of each lane.
+    float oilBand=(1.-smoothstep(.08,.34,abs(laneLocal)))*(.55+.45*surface.g);
+    // Longitudinal paving joints between lanes & transverse expansion seams.
+    float longSeamDist=min(abs(abs(roadLat)-2.4),abs(roadLat));
+    float longSeam=(1.-smoothstep(.018,.075,longSeamDist))*seamFade;
+    float hwySeamPos=abs(mod(sMod+14.,28.)-14.);
+    float baySeamPos=abs(mod(sMod-540.+11.,22.)-11.);
+    float hwySeam=(1.-smoothstep(.03,.13,hwySeamPos))*(1.-bayMask)*seamFade;
+    float baySeam=(1.-smoothstep(.05,.18,baySeamPos))*bayMask*seamFade;
+    float seamMask=clamp(longSeam*.42+hwySeam*.58+baySeam*.88,0.,1.);
+    // Tar-sealed micro-cracks & repair patches faded smoothly at speed.
+    float crackShade=mix(1.,tarMask,nearDetail*.72);
+    float patchRough=.56+.62*surface.g;
+    float tooth=.46+.54*surface.r+.38*grit;
+    float water=hwBeam.w*smoothstep(.16,.80,surface.b+.22*wear);
+    // Tire tracks darken slightly from rubber and polish down macro roughness.
+    float aggregate=tooth*patchRough*(1.-.24*wear-.10*oilBand)*crackShade*(1.-.42*seamMask);
+    // Subtle glossy tar sheen along bitumen seams and polished tire tracks.
+    float polish=clamp(wear*.68+seamMask*.52,0.,1.);
     vec3 eye=normalize(cameraPosition-hwPos);
     float grazing=pow(1.-clamp(eye.y,0.,1.),4.2);
     outgoingLight*=aggregate*(1.-.42*water);
     // Headlight pool on wet & dry mineral grain.
-    outgoingLight+=xenon*lux*(.105+.078*grit)*aggregate;
+    outgoingLight+=xenon*lux*(.102+.076*grit)*aggregate;
     // Physical dual-pole street wash locked to actual pole longitudinal positions.
     outgoingLight+=streetWash*.040*aggregate;
-    // Subtle sky sheen without milky washout on dark night asphalt.
-    float skySheen=(.045+.24*water)*grazing*tooth*(1.-.55*tunMask);
+    // Heterogeneous grazing sky sheen: sharper/brighter inside tire tracks & patches.
+    float skySheen=(.04+.24*water+.07*polish*(1.-.45*surface.g))*grazing*tooth*(1.-.55*tunMask);
     outgoingLight+=hwSky*skySheen;
     // Elongated wet specular reflections anchored to actual lamp heads (+/-4.4, 6.78).
     if(water>.01 && hwStreet.z>.02){
-      float micro=(surface.r-.5)*.28;
+      float micro=(surface.r-.5)*.26*(1.-.4*wear);
       float latL=roadLat+4.4+micro;
       float latR=roadLat-4.4-micro;
-      float specWidth=.72+water*.55+ahead*.006;
+      float specWidth=(.70+water*.52+ahead*.006)*(1.-.16*wear);
       float wL=exp2(-latL*latL/(specWidth*specWidth));
       float wR=exp2(-latR*latR/(specWidth*specWidth));
-      // Three consecutive pole rows (behind/near, next, far) for seamless streak continuity.
       float rA=row0;
       float rB=row0-18.;
       float rC=row0+18.;
-      float streakScale=.018+.016*(1.-water);
+      float streakScale=.018+.016*(1.-water-.15*polish);
       float poolA=exp2(-streakScale*rA*rA);
       float poolB=exp2(-streakScale*rB*rB);
       float poolC=exp2(-streakScale*rC*rC);
       float poleSpec=(wL+wR)*(poolA+poolB+poolC*smoothstep(10.,28.,ahead));
       float distFade=smoothstep(1.2,4.5,ahead)*(1.-smoothstep(95.,165.,ahead));
-      outgoingLight+=sodiumCol*openMask*hwStreet.z*water*poleSpec*(.11+.15*grazing)*distFade*tooth;
+      outgoingLight+=sodiumCol*openMask*hwStreet.z*water*poleSpec*(.11+.15*grazing+.04*polish)*distFade*tooth;
       // Bay bridge cyan/violet wet curb reflections.
       float bayEdge=exp2(-2.2*(abs(roadLat)-4.15+micro)*(abs(roadLat)-4.15+micro));
       outgoingLight+=bayGlow*bayMask*hwStreet.z*water*bayEdge*(.22+.16*bayPulse)*tooth;
@@ -173,7 +202,20 @@ const effects={
     outgoingLight+=sodiumCol*outdoorWash*(.04+.16*water)*exp2(-2.8*dx*dx)*tooth;
   `,
   stripe:`
-    outgoingLight+=xenon*lux*.86+streetWash*.24;
+    // World-locked aggregate wear through lane paint (distance-faded against flicker).
+    float paintFade=1.-smoothstep(24.,82.,ahead);
+    float roadLatS=hwPos.x-ahead*hwStreet.y;
+    vec2 paintUv=vec2(fract(roadLatS/9.6+.5),fract(sMod/14.));
+    float pGrain=texture2D(hwSurface,paintUv).r;
+    float pPatch=texture2D(hwSurface,paintUv*vec2(1.,.5)).g;
+    float scuff=smoothstep(.16,.66,pGrain*.62+pPatch*.48);
+    // Scuffed/chipped paint darkens where aggregate shows through, stays crisp under beams.
+    float paintKeep=mix(1.,.64+.36*scuff,paintFade);
+    float wetDim=1.-.18*hwBeam.w*(1.-pPatch*.5);
+    outgoingLight*=paintKeep*wetDim;
+    // Retroreflective glass-bead response under xenon headlights.
+    float bead=.84+.24*mix(.5,pGrain,paintFade);
+    outgoingLight+=xenon*lux*.90*paintKeep*bead+streetWash*.24*paintKeep*wetDim;
   `,
   sidewalk:`
     outgoingLight+=streetWash*diffuseColor.rgb*.58;

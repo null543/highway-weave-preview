@@ -22,6 +22,8 @@ export function softDiscTexture() {
 
 // A seamless multi-scale aggregate. Cache pixels, but let each scene own
 // its GPU texture. The route and traffic random streams are independent.
+// R = band-limited aggregate tooth, G = heterogeneous patch/roughness variation,
+// B = smooth puddle/drainage basin, A = subtle tar-sealed crack/repair variation.
 let asphalt;
 export function asphaltTexture(){
   const n=512;
@@ -31,18 +33,33 @@ export function asphaltTexture(){
     asphalt=new Uint8Array(n*n*4);
     const field=new Float32Array(n*n).map(rand);
     function noise(x,y,period){
-      const ix=x|0,iy=y|0,a=x-ix,b=y-iy;
-      const row=n*iy,next=n*((iy+1)%period),k=(ix+1)%period;
-      return (1-b)*(field[row+ix]*(1-a)+field[row+k]*a)+b*(field[next+ix]*(1-a)+field[next+k]*a);
+      const ix=Math.floor(x)%period,iy=Math.floor(y)%period;
+      const a=x-Math.floor(x),b=y-Math.floor(y);
+      const ax=a*a*(3-2*a),by=b*b*(3-2*b);
+      const px=(ix+period)%period,py=(iy+period)%period;
+      const row=n*py,next=n*((py+1)%period),k=(px+1)%period;
+      return (1-by)*(field[row+px]*(1-ax)+field[row+k]*ax)+by*(field[next+px]*(1-ax)+field[next+k]*ax);
     }
     for(let j=0;j<n;j++)for(let i=0;i<n;i++){
       const index=(j*n+i)*4;
-      const grit=rand(),stone=noise(i/2,j/2,256);
-      const coarse=noise(i/8,j/8,64),water=noise(i/64,j/64,8);
-      asphalt[index]=255*(.71*grit+.29*stone);
-      asphalt[index+1]=255*(.45*coarse+.36*noise(i/4,j/32,128)+.19*stone);
-      asphalt[index+2]=255*(.54*water+.28*noise(i/16,j/16,32)+.18*coarse);
-      asphalt[index+3]=255;
+      // Band-limited multi-scale mineral grain reduces high-speed moire shimmer.
+      const micro=noise(i/1.5,j/1.5,341);
+      const stone=noise(i/2.5,j/2.5,204);
+      const grit=rand();
+      const coarse=noise(i/8,j/8,64);
+      const patch=noise(i/24,j/12,21);
+      const streak=noise(i/4,j/36,128);
+      const water=noise(i/48,j/48,10);
+      const basin=noise(i/16,j/16,32);
+      // Tar-sealed longitudinal/meandering repair crack mask (mostly 1.0, drops on seams).
+      const warp=noise(i/20,j/20,25)-.5;
+      const crackWave=Math.abs(noise((i+warp*18)/14,(j+warp*10)/14,36)-.5);
+      const crack=crackWave<.022?0.52+0.48*(crackWave/.022):1.0;
+      const repair=patch>.72?.82:1.0;
+      asphalt[index]=Math.round(255*(.34*grit+.38*micro+.28*stone));
+      asphalt[index+1]=Math.round(255*(.38*coarse+.30*streak+.20*patch+.12*stone));
+      asphalt[index+2]=Math.round(255*(.58*water+.26*basin+.16*coarse));
+      asphalt[index+3]=Math.round(255*Math.min(1,crack*repair));
     }
   }
   const map=new THREE.DataTexture(asphalt,n,n);
