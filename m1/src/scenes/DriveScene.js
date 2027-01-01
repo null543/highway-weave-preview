@@ -48,6 +48,7 @@ const TRAFFIC = {
 
 export class DriveScene extends Scene {
   get arcade(){return this.constructor===DriveScene}
+  get canSmash(){return !this.leader}
 
   create() {
     // Golden hour first; from there the weather drifts on its own.
@@ -153,8 +154,11 @@ export class DriveScene extends Scene {
 
     this.state = 'playing';
     this.time = 0;
-    this.speed = START_SPEED;
-    this.baseSpeed = START_SPEED;
+    this.startSpeed ??= START_SPEED;
+    this.maxSpeed ??= MAX_SPEED;
+    this.accelRate ??= ACCEL;
+    this.speed = this.startSpeed;
+    this.baseSpeed = this.startSpeed;
     this.meters = 0;
     this.bonus = 0;
     this.playerX = LANES[1];
@@ -298,7 +302,7 @@ export class DriveScene extends Scene {
     }
 
     this.time += dt;
-    this.baseSpeed = Math.min(MAX_SPEED, START_SPEED + this.time * ACCEL);
+    this.advanceBaseSpeed(dt);
     this.updateBoost(dt);
     this.speed = this.baseSpeed * (1 + (BOOST_SPEED - 1) * this.boostBlend);
     this.topSpeed=Math.max(this.topSpeed||0,Math.round(this.speed*3.6));
@@ -401,6 +405,10 @@ export class DriveScene extends Scene {
     this.notice.classList.remove('pop');
     void this.notice.offsetWidth;
     this.notice.classList.add('pop');
+  }
+
+  advanceBaseSpeed(){
+    this.baseSpeed = Math.min(this.maxSpeed, this.startSpeed + this.time * this.accelRate);
   }
 
   // ---- turbo ------------------------------------------------------------
@@ -543,7 +551,7 @@ export class DriveScene extends Scene {
       const along = car.d;
       if (touches((this.beforeX??this.playerX)-previousX,this.playerX-car.lateral,
           before,along,.72+car.hitW,car.hitL+PLAYER_NOSE,car.hitL+.5)) {
-        if (!this.leader && this.boostTime > 0 && !car.smashed) {
+        if (this.canSmash && this.boostTime > 0 && !car.smashed) {
           car.smashed = true;
           car.smashT = 0;
           car.smashDir = car.lateral >= this.playerX ? 1 : -1;
@@ -823,7 +831,7 @@ export class DriveScene extends Scene {
   }
 
   restart() {
-    this.game.start(DriveScene);
+    this.game.start(this.mode || DriveScene);
   }
 
   // ---- presentation -----------------------------------------------------

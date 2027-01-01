@@ -5,6 +5,7 @@ import {Ride} from '../ride.js';
 import {hasNewUnlock,profile} from '../profile.js';
 import {GarageScene} from './GarageScene.js';
 import {openDaily} from './DailyScene.js';
+import {openModes} from './ModesScene.js';
 import {openDuo} from '../duo.js';
 import {Scene} from '../scene.js';
 import {clearHUD} from '../hud.js';
@@ -91,7 +92,7 @@ export class MenuScene extends Scene {
     mode('Заезд с ботом','car-front',FollowScene);
     mode('Одиночный заезд','flag',DriveScene);
     const extras=el('div','extras');
-    for(const [name,symbol,action] of [['Трасса дня','calendar-days',()=>openDaily(this.game)],['Гараж','swatch-book',()=>start(GarageScene)]]){
+    for(const [name,symbol,action] of [['Трасса дня','calendar-days',()=>openDaily(this.game)],['Режимы','flame',()=>openModes(this.game)],['Гараж','swatch-book',()=>start(GarageScene)]]){
       const b=el('button','extra');
       b.append(icon(symbol),name);
       b.onclick=action;

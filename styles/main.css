@@ -408,10 +408,26 @@ small{white-space:pre;font-weight:600;opacity:.8}
 @media(max-aspect-ratio:1/1){.cover section{inset:14% 5% 15%}nav{gap:6px}.mode{height:clamp(42px,6vh,60px)}}
 .peer-note{font-size:12px;color:#becbe1;line-height:1.35}
 
-.extras,.extra,.swatches{display:flex;align-items:center;gap:8px}
+.extras,.extra,.swatches{display:flex;align-items:center;gap:6px}
 .extra,.garage-back{font-weight:750;border-radius:9px;background:#111a35ef;border:1px solid #ffffff47}
-.extra{flex:1;justify-content:center;height:clamp(39px,5.7vh,54px);font-size:14px}
-.extra i{background-size:18px;width:19px}
+.extra{flex:1;justify-content:center;height:clamp(39px,5.7vh,54px);font-size:clamp(11px,2.9vw,13.5px);white-space:nowrap;padding:0 6px}
+.extra i{background-size:17px;width:18px;flex-shrink:0}
+.modes-card{width:min(420px,100%)}
+.modes-list{display:grid;gap:9px;text-align:left}
+.mode-option{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border-radius:12px;background:#131c36ee;border:1px solid #ffffff30;text-align:left;transition:transform .16s}
+.mode-option:active{transform:scale(.97)}
+.mode-option i{width:24px;height:24px;flex-shrink:0;background-size:22px;filter:brightness(0) saturate(100%) invert(83%) sepia(65%) saturate(1090%) hue-rotate(335deg)}
+.mode-option-body{display:grid;gap:2px;flex:1;min-width:0}
+.mode-option-body strong{font-size:15px;font-weight:850;color:#f3f7ff}
+.mode-option-body span{font-size:12px;color:#b8c8e2;line-height:1.25}
+.mode-option em{font-style:normal;font-size:11px;font-weight:750;color:var(--gold);white-space:nowrap}
+.cruise-pace{position:absolute;left:calc(env(safe-area-inset-left) + 16px);bottom:calc(env(safe-area-inset-bottom) + 18px);padding:10px 14px;border-radius:999px;background:#0a1126cc;border:1px solid var(--gold);color:var(--gold);font-size:12px;font-weight:850;letter-spacing:.08em;backdrop-filter:blur(6px);touch-action:manipulation}
+.cruise-pace:active{transform:scale(.95)}
+@media(max-height:560px){
+ .modes-card{padding:12px 16px;gap:6px}
+ .mode-option{padding:8px 10px}
+ .cruise-pace{padding:7px 11px;font-size:11px}
+}
 .extra:first-child,.daily-label{color:var(--gold)}
 .extra:hover,.garage-back:hover{background:#243256}
 .daily-label{letter-spacing:.14em;font-size:13px}
