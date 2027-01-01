@@ -59,36 +59,9 @@ export class DuoScene extends DriveScene {
     this.chase.update(this,0);
     this.busy=false;
     this.syncLabelAt=0;
-    this.baseRatio=this.game.renderer.getPixelRatio?.();
-    this.frameSeconds=0;
-    this.frameCount=0;
-    this.fastWindows=0;
     this.track=new PartnerMotion(this.partner.lateral,this.gap);
     this.brake=this.partner.group.getObjectByName('brake');
     this.visualSpeed=34;
-  }
-  // Only reduce the 3D buffer after sustained frame drops. Keep HUD text
-  // at native resolution and restore the original scale when leaving the room.
-  tuneResolution(dt){
-    if(!this.baseRatio || dt<=0 || dt>=.1 || document.hidden)return;
-    this.frameCount++;
-    this.frameSeconds+=dt;
-    if(this.frameSeconds<2.5)return;
-    const fps=this.frameCount/this.frameSeconds;
-    this.frameSeconds=this.frameCount=0;
-    this.fastWindows=fps>56?this.fastWindows+1:0;
-    const renderer=this.game.renderer;
-    const ratio=renderer.getPixelRatio();
-    const next=clamp(ratio+(fps<43?-.2:this.fastWindows>=4?.1:0),Math.min(1,this.baseRatio),this.baseRatio);
-    if(Math.abs(ratio-next)>.01){
-      renderer.setPixelRatio(next);
-      this.fastWindows=0;
-    }
-  }
-  dispose(){
-    if(this.baseRatio && this.game.renderer.getPixelRatio()!==this.baseRatio)
-      this.game.renderer.setPixelRatio(this.baseRatio);
-    super.dispose();
   }
   startBoost(){
     if(this.state!=='playing'||this.turbo<.99)return;
@@ -180,7 +153,6 @@ export class DuoScene extends DriveScene {
     }
     if(this.count.textContent)this.count.textContent='';
     this.state='playing';
-    this.tuneResolution(dt);
     const seconds=clock-this.time;
     // Slew gently toward server time instead of replaying every jitter spike.
     const step=seconds>.6?seconds:dt*clamp(1+(seconds-dt)*3,.88,1.12);

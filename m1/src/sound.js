@@ -42,10 +42,10 @@ export function driveSound(run){
   if(!engine||!enabled||document.hidden)return;
   const fast=run.express?.car;
   const rushing=fast?.active&&!fast.smashed&&fast.progress<76&&!fast.yielding;
-  const car=rushing?fast:run.leader||run.partner;
+  const car=rushing?fast:run.leader||run.partner||run.opponent;
   const dx=car?car.lateral-run.playerX:0;
   const rival=car?(rushing?1.35:1)/(1+(car.d/(rushing?13:8))**2+(dx/5)**2):0;
-  const closing=rushing?fast.worldSpeed-run.speed:run.leader?.rate??run.track?.depth.v??0;
+  const closing=rushing?fast.worldSpeed-run.speed:car?.rate??run.track?.depth.v??0;
   const side=car?dx/Math.hypot(1,dx,car.d*.6):0;
   const pitch=car?doppler(-closing,car.d,dx):1;
   const {rpm,gear,shift}=run.cockpit.power;

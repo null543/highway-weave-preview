@@ -165,7 +165,7 @@ export class DriveScene extends Scene {
     this.playerVX = 0;
     this.targetX = this.playerX;
 
-    this.best = loadBest();
+    this.best = loadBest(this.recordKey);
     this.recorder = new ReplayRecorder();
     this.mode = DriveScene;
     this.replayDelay = 0;
@@ -344,9 +344,13 @@ export class DriveScene extends Scene {
       Math.min(1.15, this.speed / MAX_SPEED),this.boostBlend
     );
     if(this.state==='playing'){
+      this.updateOpponent?.(dt);
+    }
+    if(this.state==='playing'){
       this.feel.update(this,dt);
       driveSound(this);
     }
+    if(this.state==='result')return;
     this.chase.update(this,dt);
     this.spray.update(this,this.time,this.chase.car);
     this.recorder.record(this);
@@ -732,7 +736,8 @@ export class DriveScene extends Scene {
       }
       this.placeTrafficCar(other);
     }
-    if(this.leader)this.leader.wreckSpeed=this.speed+(this.leader.rate||0);
+    const rival=this.leader||this.opponent;
+    if(rival)rival.wreckSpeed=this.speed+(rival.rate||0);
     motor(0);
     haptic('impact');
     effect('impact');
@@ -783,9 +788,10 @@ export class DriveScene extends Scene {
       if (car.d < -8) this.release(car);
     }
 
-    if(this.leader){
-      this.leader.d+=this.separationSpeed(this.leader,this.leader.wreckSpeed)*dt;
-      this.placeTrafficCar(this.leader);
+    const rival=this.leader||this.opponent;
+    if(rival){
+      rival.d+=this.separationSpeed(rival,rival.wreckSpeed)*dt;
+      this.placeTrafficCar(rival);
     }
     for(const pool of [this.coins,this.pads]){
       for(const item of pool)if(item.active)item.d-=this.speed*dt;

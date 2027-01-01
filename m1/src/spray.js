@@ -29,10 +29,10 @@ export class Spray {
       const slip=Math.min(1,Math.abs(c.yaw||0)*6);
       this.trail(c.group,c.kind,time,slip,Math.sign(c.yaw||0));
     }
-    const rival=run.partner||run.leader;
+    const rival=run.partner||run.leader||run.opponent;
     if(rival){
       const slip=Math.min(1,Math.abs(rival.yaw||0)*6);
-      this.trail(rival.group,'coupe',time,slip,Math.sign(rival.yaw||0));
+      this.trail(rival.group,rival.kind||'coupe',time,slip,Math.sign(rival.yaw||0));
     }
     if(player){
       const vx=run.playerVX||0;

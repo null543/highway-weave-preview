@@ -59,13 +59,14 @@ export class GarageScene extends Scene {
     const rev=this.rev=el('button','rev','Держи газ');
     const camLabels=['Обзор','Диски','Выхлоп'];
     this.viewMode=0;
+    this.overview=new THREE.Vector3();
+    this.focus=new THREE.Vector3();
+    this.target=new THREE.Vector3();
     const camBtn=el('button','garage-cam','Камера · '+camLabels[0]);
     camBtn.onclick=()=>{
       this.viewMode=(this.viewMode+1)%camLabels.length;
       camBtn.textContent='Камера · '+camLabels[this.viewMode];
-      if(this.viewMode===0){
-        this.resize(this.viewW||390,this.viewH||844);
-      }
+      this.setView();
     };
     const sound=soundButton();
     sound.classList.add('garage-sound');
@@ -183,19 +184,37 @@ export class GarageScene extends Scene {
     c.fov=38;
     c.updateProjectionMatrix();
     const d=Math.max(8.7,8.35*h/w);
-    c.position.set(0,1.1+d*.21,d);
-    c.lookAt(0,.65-d*(w>h?.105:.066),0);
+    this.overview.set(0,1.1+d*.21,d);
+    this.overviewY=.65-d*(w>h?.105:.066);
+    this.setView();
+    c.position.copy(this.overview);
+    this.focus.set(0,this.overviewY,0);
+    c.lookAt(this.focus);
+  }
+  setView(){
+    // Rotate the car along the shortest arc. Moving the camera through
+    // the chassis after a manual spin would clip the bodywork.
+    const wheel=this.viewMode===1;
+    const angle=wheel?-1.26:-.26;
+    const delta=angle-this.car.rotation.y;
+    this.goalYaw=this.car.rotation.y+Math.atan2(Math.sin(delta),Math.cos(delta));
+    const narrow=Math.max(1,this.viewH/this.viewW*.57);
+    this.detail??=new THREE.Vector3();
+    this.detail.set(wheel?-1.1:0,wheel?.77:1.04,(wheel?1:2.1)+narrow*(wheel?2.45:3.55));
+    this.target.set(wheel?.94:0,wheel?.25:.22,wheel?1.32:2.1)
+      .applyAxisAngle(THREE.Object3D.DEFAULT_UP,angle);
+    if(!this.viewMode)this.target.set(0,this.overviewY,0);
   }
   update(dt){
-    if(this.drag==null&&!this.gas&&!this.viewMode)this.car.rotation.y+=dt*.23;
-    if(this.viewMode){
-      const c=this.game.camera;
-      const targetPos=this.viewMode===1?new THREE.Vector3(3.15,.95,1.85):new THREE.Vector3(1.6,.85,5.15);
-      const targetLook=this.viewMode===1?new THREE.Vector3(.3,.38,.95):new THREE.Vector3(0,.42,1.6);
-      const k=-Math.expm1(-6*dt);
-      c.position.lerp(targetPos,k);
-      c.lookAt(targetLook);
+    const k=-Math.expm1(-6*dt);
+    if(this.drag==null){
+      if(this.viewMode)this.car.rotation.y+=(this.goalYaw-this.car.rotation.y)*k;
+      else if(!this.gas)this.car.rotation.y+=dt*.23;
     }
+    const c=this.game.camera;
+    c.position.lerp(this.viewMode?this.detail:this.overview,k);
+    this.focus.lerp(this.target,k);
+    c.lookAt(this.focus);
     if(!this.running)return;
     // A soft ignition limiter only cuts when the motor actually reaches it.
     if(!this.gas||this.rpm<7290)this.cut=false;

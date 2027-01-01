@@ -34,7 +34,8 @@ export class ReplayScene extends Scene {
     // Pick the open side of the road once. Crossing the centre line should
     // never cause an abrupt reversal of the tracking shot.
     this.side=hit.px>0?-1:1;
-    this.contact=run.struck===run.leader ? hit.leader : hit.cars[run.traffic.indexOf(run.struck)];
+    this.contact=run.struck===run.opponent ? hit.opponent :
+      run.struck===run.leader ? hit.leader : hit.cars[run.traffic.indexOf(run.struck)];
     if(this.contact && !run.contactEnd)this.side=Math.sign(this.contact.x-hit.px)||this.side;
     // Plan a high pass over vans and trucks in the foreground. Knowing the
     // recorded trajectory lets the camera lift before a roof enters the shot.
@@ -104,13 +105,15 @@ export class ReplayScene extends Scene {
     this.update(0);
   }
 
+  get frozen(){return this.photoMode||this.speedMode===2}
+
   cycleCamera(){
     this.camMode=(this.camMode+1)%CAM_LABELS.length;
     if(this.camBtn){
       this.camBtn.textContent='КАМЕРА · '+CAM_LABELS[this.camMode];
       this.camBtn.classList.toggle('active',this.camMode!==0);
     }
-    if(!this.done)this.update(0);
+    if(!this.done){this.update(0);this.game.lastScene=null;}
   }
 
   cycleSpeed(){
@@ -119,17 +122,21 @@ export class ReplayScene extends Scene {
       this.speedBtn.textContent='ТЕМП · '+SPEED_LABELS[this.speedMode];
       this.speedBtn.classList.toggle('active',this.speedMode!==0);
     }
-    if(!this.done)this.update(0);
+    if(!this.done){this.update(0);this.game.lastScene=null;}
   }
 
   togglePhoto(){
     this.photoMode=!this.photoMode;
+    if(this.photoMode)motor(0);
+    if(this.game)this.game.lastScene=null;
+    this.controls?.classList.toggle('photo-active',this.photoMode);
+    this.photoBtn?.setAttribute('aria-label',this.photoMode?'Вернуть интерфейс':'Скрыть интерфейс повтора');
     this.hud?.classList.toggle('photo-hidden',this.photoMode);
     if(this.skipBtn)this.skipBtn.style.display=this.photoMode?'none':'';
     if(this.camBtn)this.camBtn.style.display=this.photoMode?'none':'';
     if(this.speedBtn)this.speedBtn.style.display=this.photoMode?'none':'';
     if(this.photoBtn){
-      this.photoBtn.textContent=this.photoMode?'UI':'ФОТО';
+      this.photoBtn.textContent=this.photoMode?'ВЕРНУТЬ':'ФОТО';
       this.photoBtn.classList.toggle('active',this.photoMode);
     }
   }
@@ -138,7 +145,7 @@ export class ReplayScene extends Scene {
     if(this.done)return;
     const before=this.impact-this.time;
     const baseRate=.32+.68*smoothstep(before,.12,1.15)+.43*smoothstep(-before,.08,.42);
-    const rate=this.speedMode===2?0:this.speedMode===1?.25:baseRate;
+    const rate=this.frozen?0:this.speedMode===1?.25:baseRate;
     const step=Math.min(this.endTime-this.time,dt*rate);
     this.time+=step;
     const frames=this.frames;
@@ -179,6 +186,31 @@ export class ReplayScene extends Scene {
       for(const light of this.run.indicators.left)light.visible=a.leader.signal===-1;
       for(const light of this.run.indicators.right)light.visible=a.leader.signal===1;
     }
+    const rival=this.run.opponent;
+    if(rival && a.opponent){
+      this.pose(rival.group,a.opponent,b.opponent,t,travel,step);
+      if(rival.tailGlow){
+        if(this.stage!==a.opponent.stage){
+          this.stage=a.opponent.stage;
+          this.run.applyBoss(this.stage);
+        }
+        rival.group.getObjectByName('brake').visible=a.opponent.brake;
+        rival.tailGlow.opacity=a.opponent.brake?.96:.55;
+      }
+      if(rival.group.lightbar){
+        rival.flashSide=a.opponent.flash;
+        const {redGlowMat,blueGlowMat}=rival.group.lightbar;
+        redGlowMat.opacity=rival.flashSide<0?.95:.15;
+        blueGlowMat.opacity=rival.flashSide>0?.95:.15;
+      }
+    }
+    const gate=this.run.gate||this.run.cameraGate;
+    if(gate){
+      const d=Math.abs(b.gate-a.gate)>20?a.gate:lerp(a.gate,b.gate,t);
+      gate.visible=d>-8&&d<420;
+      gate.position.set(this.road.xAt(d),0,-d);
+      gate.rotation.y=-Math.atan(this.road.slopeAt(d));
+    }
     this.props(this.run.coins,a.coins,b.coins,t);
     this.props(this.run.pads,a.pads,b.pads,t);
     this.cameraShot(px,age,step,impulse);
@@ -191,10 +223,10 @@ export class ReplayScene extends Scene {
     this.progress.style.transform='scaleX('+fraction+')';
     this.speedLabel.textContent=Math.round(speed*3.6)+' км/ч';
     this.rateLabel.textContent=this.speedMode===2?'ПАУЗА':this.speedMode===1?'0.25×':rate<.92?rate.toFixed(2)+'×':'';
-    motor(document.hidden||this.speedMode===2?0:{speed,rpm:lerp(a.rpm,b.rpm,t),gear:a.gear,shift:lerp(a.shift,b.shift,t),
+    motor(document.hidden||this.frozen?0:{speed,rpm:lerp(a.rpm,b.rpm,t),gear:a.gear,shift:lerp(a.shift,b.shift,t),
       rate:.42+.58*rate,boost:lerp(a.boost,b.boost,t),wet:weather.current.wet,
       scroll,tunnel:this.road.tunnel,cover:this.road.cover,wake:a.wake,passing:Math.abs(impulse),throttle:age<0?1:0});
-    if(this.speedMode!==2&&this.time>=this.endTime-1e-6)this.finish();
+    if(!this.frozen&&this.time>=this.endTime-1e-6)this.finish();
   }
 
   pose(group,a,b,t,travel,step){
@@ -240,7 +272,9 @@ export class ReplayScene extends Scene {
     }
     if(this.camMode===2){
       const back=13.5+2*tall;
-      cam.position.set(this.road.xAt(-back)+px*.4+this.side*5.2,10.5+.08*impulse,back);
+      // Lower the aerial camera under viaducts and tunnel ceilings.
+      const roof=Math.max(this.road.tunnel,this.road.cover);
+      cam.position.set(this.road.xAt(-back)+px*.4+this.side*(4.35-roof*1.6),10.5-6*roof+.08*impulse,back);
       cam.lookAt(this.road.xAt(2)+px,.9,-2);
       cam.fov=48+18*tall;
       cam.updateProjectionMatrix();
@@ -340,7 +374,7 @@ export class ReplayScene extends Scene {
   }
 
   restart(){ this.game.start(this.run.mode); }
-  resize(){ if(!this.done)this.update(0); }
+  resize(){ if(!this.done){this.update(0);this.game.lastScene=null;} }
   dispose(){
     motor(0);
     document.removeEventListener('visibilitychange',this.hide);

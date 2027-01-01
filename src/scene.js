@@ -41,9 +41,7 @@ export class SceneManager {
     this.scene = null;
     this.maxDpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 1.65);
     this.dpr = this.maxDpr;
-    this.frameMs = 16.6;
-    this.slowTime = 0;
-    this.fastTime = 0;
+    this.resetTiming();
 
     // The panel can be any shape, a phone's or a wide window's, and can change
     // while the game runs, so the canvas follows the element rather than the
@@ -61,6 +59,7 @@ export class SceneManager {
       if(next.root !== this.scene.root) disposeSceneGraph(this.scene.root);
     }
     this.scene = next;
+    this.resetTiming();
     this.scene.create();
     this.resize();
     return this.scene;
@@ -80,32 +79,29 @@ export class SceneManager {
     if (this.scene) this.scene.resize(width, height);
   }
 
-  adaptDpr(dt) {
-    this.frameMs += (dt * 1000 - this.frameMs) * 0.08;
-    let next = this.dpr;
-    if (this.frameMs > 20.5 && this.dpr > 1) {
-      this.slowTime += dt;
-      this.fastTime = 0;
-      if (this.slowTime >= 1.5) {
-        next = Math.max(1, +(this.dpr - 0.15).toFixed(2));
-        this.slowTime = 0;
-      }
-    } else if (this.frameMs < 14.5 && this.dpr < this.maxDpr) {
-      this.fastTime += dt;
-      this.slowTime = 0;
-      if (this.fastTime >= 4) {
-        next = Math.min(this.maxDpr, +(this.dpr + 0.1).toFixed(2));
-        this.fastTime = 0;
-      }
-    } else {
-      this.slowTime = 0;
-      this.fastTime = 0;
-    }
-    if (next !== this.dpr && this.stage.clientWidth > 0 && this.stage.clientHeight > 0) {
-      this.dpr = next;
-      this.renderer.setPixelRatio(next);
-      this.renderer.setSize(this.stage.clientWidth, this.stage.clientHeight, false);
-    }
+  resetTiming(){
+    this.windowTime=this.frames=this.stable=0;
+    this.warmup=.45;
+  }
+
+  // One controller for every mode. Assess full windows so an isolated
+  // shader compile or notification cannot trigger a buffer reallocation.
+  adaptDpr(dt){
+    if(this.warmup>0){this.warmup-=dt;return}
+    this.frames++;
+    this.windowTime+=dt;
+    if(this.windowTime<1)return;
+    const fps=this.frames/this.windowTime;
+    this.windowTime=this.frames=0;
+    this.stable=fps>=58?this.stable+1:0;
+    const floor=Math.min(1,this.maxDpr);
+    const step=fps<38?-.25:fps<54?-.12:this.stable>=8?.08:0;
+    const next=Math.max(floor,Math.min(this.maxDpr,Math.round((this.dpr+step)*100)/100));
+    if(next===this.dpr||!this.stage.clientWidth||!this.stage.clientHeight)return;
+    this.dpr=next;
+    // Three already resizes the backing store inside setPixelRatio.
+    this.renderer.setPixelRatio(next);
+    this.resetTiming();
   }
 
   run() {
@@ -115,15 +111,14 @@ export class SceneManager {
       // Capped because a backgrounded tab returns one enormous delta, and
       // anything integrating against it teleports through the world.
       const dt = Math.min(this.clock.getDelta(), 0.1);
-      if (this.scene===this.lastScene && (this.scene.constructor===this.menu || this.scene.state==="paused" || this.scene.done)) return;
-      this.lastScene=this.scene;
-      if (this.scene) {
-        this.scene.update(dt);
-        this.renderer.render(this.scene.root, this.camera);
-        if (dt > 0 && dt < 0.08 && typeof this.renderer.setPixelRatio === 'function') {
-          this.adaptDpr(dt);
-        }
-      }
+      if(document.hidden)return;
+      const scene=this.scene;
+      if(!scene)return;
+      if(scene===this.lastScene && (scene.constructor===this.menu || scene.state==='paused' || scene.done || scene.frozen))return;
+      this.lastScene=scene;
+      scene.update(dt);
+      if(dt>0 && scene===this.scene && typeof this.renderer.setPixelRatio==='function')this.adaptDpr(dt);
+      this.renderer.render(this.scene.root,this.camera);
     });
   }
 }
@@ -134,19 +129,17 @@ export class SceneManager {
 /// those live on until disposed, and a game that restarts a few times without
 /// this will run the device out of memory.
 export function disposeSceneGraph(root) {
-  root.traverse((object) => {
-    if (object.geometry) object.geometry.dispose();
-
-    const materials = Array.isArray(object.material)
-      ? object.material
-      : object.material ? [object.material] : [];
-
-    for (const material of materials) {
-      for (const value of Object.values(material)) {
-        if (value && value.isTexture) value.dispose();
-      }
-      material.dispose();
+  const resources=new Set();
+  root.traverse(object=>{
+    if(object.isInstancedMesh)resources.add(object);
+    if(object.geometry)resources.add(object.geometry);
+    const materials=Array.isArray(object.material)?object.material:[object.material];
+    for(const material of materials){
+      if(!material||resources.has(material))continue;
+      for(const value of Object.values(material))if(value?.isTexture)resources.add(value);
+      resources.add(material);
     }
   });
+  for(const resource of resources)resource.dispose();
   root.clear();
 }

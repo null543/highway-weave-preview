@@ -142,7 +142,7 @@ export class WetRoad{
       this.project(pg.position.x+side*.35*cos+sin*.18,1.55,pg.position.z-side*.35*sin+cos*.18,
         side<0?patrolRed:patrolBlue,1.8,14,1.35);
     }
-    const rival=run.partner||run.leader;
+    const rival=run.partner||run.leader||run.boss;
     if(rival)this.car(rival.group,'coupe');
     mesh.instanceMatrix.needsUpdate=true;
     if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;

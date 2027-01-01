@@ -1,3 +1,4 @@
+import {batchCabin} from './cabinBatch.js';
 import {Windscreen} from './windscreen.js';
 import {Powertrain} from './powertrain.js';
 import {Ride} from './ride.js';
@@ -415,6 +416,8 @@ function fitSportCabin({group, wheel}, highway) {
     g.fillStyle=red; g.fillRect(48,-2,38,4); g.restore();
     text(Math.round(value),0,12,39); text(label,0,38,15,accent); g.restore();
   }
+  batchCabin(wheel);
+  batchCabin(group);
   let nextDraw=0;
   return (dt,kmh,time,{gear,previous,shift,rpm},boost,blindLeft=false)=>{
     const pulse=Math.sin(Math.PI*shift/.32);

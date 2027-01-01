@@ -138,6 +138,18 @@ export function openDuo(game,invite='',notice=''){
   const hud=document.getElementById('hud');
   const layer=el('div','room'),box=el('div','room-card');
   layer.append(box);hud.append(layer);
+  // GitHub Pages serves static files only. Keep the existing room backend
+  // and invitations on the same origin to avoid splitting a pair of drivers.
+  if(location.hostname==='null543.github.io'){
+    const server=new URL('https://highway-weave-543.defakt970.chatgpt.site/');
+    if(clean(invite))server.hash='room='+clean(invite);
+    box.append(el('strong','daily-label','HIGHWAY WEAVE  /  ОНЛАЙН'),
+      el('h2','','С другом'),
+      el('p','',invite?'Открой приглашение на сервере игры.':'На сервере игры выбери «С другом». Гараж и рекорды тестовой версии останутся здесь.'),
+      button('Открыть сервер игры',()=>location.assign(server.href),'primary'),
+      button('Назад',()=>{setCode('');layer.remove()},'quiet'));
+    return;
+  }
   let link,busy=false,closed=false;
   const close=()=>{
     closed=true;

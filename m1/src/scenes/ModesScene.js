@@ -10,6 +10,10 @@ import { unlock, motor, effect } from '../sound.js';
 import { haptic } from '../haptics.js';
 import { iconDataURI } from '../icons.js';
 
+function setText(node,value){
+  if(node.textContent!==value)node.textContent=value;
+}
+
 function checkpointBanner() {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -115,14 +119,15 @@ export class TimeAttackScene extends DriveScene {
     this.shownWarn = -1;
     this.best = loadBest(this.recordKey);
     this.bestEl.textContent = 'ЧЕКПОИНТЫ · ' + this.best;
-    this.hintEl.textContent = 'Долетай до портала до конца таймера · обгоны дают нитро';
+    this.hintEl.textContent = 'Успей к контрольной точке · обгоны дают нитро';
     this.gate = makeGate(this.root);
     this.cpHud = el('div', 'hud-text duel-hud checkpoint-hud');
-    this.cpTitle = el('div', 'duel-title', `ЧЕКПОИНТ #1 · ${this.nextCheckpoint} м · ${this.timeLeft.toFixed(1)} с`);
+    this.cpTitle = el('div', 'duel-title', `СЕКТОР 1 · ${this.nextCheckpoint} м · ${this.timeLeft.toFixed(1)} с`);
     const cpBar = el('div', 'cp-bar');
     this.cpFill = el('div', 'cp-fill');
     this.cpFill.style.width = '0%';
     cpBar.append(this.cpFill);
+    this.coinsEl.style.display = 'none';
     this.cpHud.append(this.cpTitle, cpBar);
     document.getElementById('hud').append(this.cpHud);
   }
@@ -167,9 +172,9 @@ export class TimeAttackScene extends DriveScene {
     const progress = THREE.MathUtils.clamp((this.meters - this.sectorStart) / Math.max(1, this.sectorLength), 0, 1);
     if (this.cpFill) this.cpFill.style.width = `${Math.round(progress * 100)}%`;
     if (this.cpTitle) {
-      this.cpTitle.textContent = `ЧЕКПОИНТ #${this.sector + 1} · ${Math.max(0, Math.round(d))} м · ${this.timeLeft.toFixed(1)} с`;
+      setText(this.cpTitle,`СЕКТОР ${this.sector + 1} · ${Math.max(0, Math.round(d))} м · ${this.timeLeft.toFixed(1)} с`);
     }
-    this.coinsEl.textContent = `ТАЙМЕР · ${this.timeLeft.toFixed(1)} с · ${Math.max(0, Math.round(d))} м`;
+
     const secLeft = Math.ceil(this.timeLeft);
     if (secLeft <= 5 && secLeft > 0 && secLeft !== this.shownWarn) {
       this.shownWarn = secLeft;
@@ -272,6 +277,7 @@ export class CruiseScene extends DriveScene {
   get arcade() { return true; }
 
   create() {
+    this.recordKey = 'hw-cruise-best';
     this.paceIndex = 1;
     this.startSpeed = 32;
     this.maxSpeed = 58;
@@ -283,7 +289,7 @@ export class CruiseScene extends DriveScene {
     this.scoreEl.style.display = 'none';
     this.bestEl.style.display = 'none';
     this.shownKm = '';
-    this.hintEl.textContent = 'Свободный темп · нажми кнопку темпа (или T) · C — вид из салона';
+    this.hintEl.textContent = 'Темп меняется кнопкой слева или клавишей T';
     this.paceButton = el('button', 'cruise-pace', PACES[this.paceIndex].label);
     this.paceButton.type = 'button';
     this.paceButton.setAttribute('aria-label', 'Сменить темп круиза');
@@ -475,7 +481,7 @@ export class DuelScene extends DriveScene {
       bossGroup.shell.add(glow);
     }
     this.root.add(bossGroup);
-    this.boss = {
+    this.opponent = this.boss = {
       group: bossGroup,
       tailGlow,
       kind: 'coupe',
@@ -494,7 +500,7 @@ export class DuelScene extends DriveScene {
     youWrap.append(this.youFill);
     bossWrap.append(this.bossFill);
     bars.append(youWrap, bossWrap);
-    this.duelHud.append(this.duelTitle, bars);
+    this.duelHud.append(this.duelTitle, bars, this.coinsEl);
     document.getElementById('hud').append(this.duelHud);
     this.applyBoss(0);
     this.placeTrafficCar(this.boss);
@@ -522,10 +528,10 @@ export class DuelScene extends DriveScene {
   }
 
   update(dt) {
-    if (this.state === 'result') return;
-    super.update(dt);
-    if (this.state !== 'playing') return;
+    if(this.state!=='result')super.update(dt);
+  }
 
+  updateOpponent(dt) {
     this.stageTime += dt;
     const boss = this.boss;
     const cfg = BOSSES[this.stage % BOSSES.length];
@@ -559,7 +565,7 @@ export class DuelScene extends DriveScene {
     }
     if (this.youFill) this.youFill.style.width = `${Math.round(this.playerSP)}%`;
     if (this.bossFill) this.bossFill.style.width = `${Math.round(this.bossSP)}%`;
-    this.coinsEl.textContent = `ПОБЕД · ${this.wins} · ${boss.d < 0 ? '+' : ''}${Math.round(-boss.d)} м`;
+    setText(this.coinsEl,`ПОБЕД · ${this.wins} · ${boss.d < 0 ? '+' : ''}${Math.round(-boss.d)} м`);
 
     if (this.bossSP <= 0) {
       this.wins++;
@@ -704,6 +710,7 @@ export class SpeedTrapScene extends DriveScene {
     this.strikes = 0;
     this.peakTrapKmh = 0;
     this.cameraGate = makeRadarGate(this.root);
+    this.coinsEl.classList.add('radar-target');
     this.flashOverlay = el('div', 'hud-text camera-flash');
     document.getElementById('hud').append(this.flashOverlay);
     this.best = loadBest(this.recordKey);
@@ -727,7 +734,7 @@ export class SpeedTrapScene extends DriveScene {
       this.cameraGate.rotation.y = -Math.atan(road.slopeAt(d));
     }
 
-    this.coinsEl.textContent = `РАДАР #${this.trapIndex + 1} · ЦЕЛЬ ${this.targetKmh()} км/ч · ${Math.max(0, Math.round(d))} м`;
+    setText(this.coinsEl,`РАДАР #${this.trapIndex + 1} · ЦЕЛЬ ${this.targetKmh()} км/ч · ${Math.max(0, Math.round(d))} м`);
 
     if (this.meters >= this.nextTrap) {
       const kmh = Math.round(this.speed * 3.6);
@@ -739,6 +746,7 @@ export class SpeedTrapScene extends DriveScene {
         this.flashOverlay.classList.add('pop');
       }
       this.nextTrap += this.trapGap;
+      this.cameraGate.visible=false;
       if (kmh >= target) {
         this.trapIndex++;
         const reward = 300 + (kmh - target) * 6;
@@ -878,7 +886,7 @@ export class PursuitScene extends DriveScene {
     this.evades = 0;
     this.escape = 0;
     this.busted = 0;
-    this.patrol = {
+    this.opponent = this.patrol = {
       group: makePatcar(this.kit),
       kind: 'sedan',
       d: -11,
@@ -901,7 +909,7 @@ export class PursuitScene extends DriveScene {
     escWrap.append(this.escapeFill);
     bustWrap.append(this.bustedFill);
     bars.append(escWrap, bustWrap);
-    this.pursuitHud.append(this.pursuitTitle, bars);
+    this.pursuitHud.append(this.pursuitTitle, bars, this.coinsEl);
     document.getElementById('hud').append(this.pursuitHud);
     this.best = loadBest(this.recordKey);
     this.bestEl.textContent = 'ПОГОНЯ · ' + this.best;
@@ -917,10 +925,10 @@ export class PursuitScene extends DriveScene {
   }
 
   update(dt) {
-    if (this.state === 'result') return;
-    super.update(dt);
-    if (this.state !== 'playing') return;
+    if(this.state!=='result')super.update(dt);
+  }
 
+  updateOpponent(dt) {
     this.waveTime += dt;
     const patrol = this.patrol;
     const redActive = (this.time * 7) % 2 < 1;
@@ -959,7 +967,7 @@ export class PursuitScene extends DriveScene {
 
     if (this.escapeFill) this.escapeFill.style.width = `${Math.round(this.escape)}%`;
     if (this.bustedFill) this.bustedFill.style.width = `${Math.round(this.busted)}%`;
-    this.coinsEl.textContent = `ОТРЫВОВ · ${this.evades} · ★${this.heat}`;
+    setText(this.coinsEl,`ОТРЫВОВ · ${this.evades} · ★${this.heat}`);
 
     if (this.escape >= 100) {
       this.evades++;
@@ -1032,7 +1040,7 @@ export function openModes(game) {
     {
       icon: 'timer',
       title: 'Чекпоинты C1',
-      desc: 'Долетай до порталов до конца таймера.',
+      desc: 'Проходи контрольные точки, чтобы продлить время.',
       stat: 'Рекорд · ' + loadBest('hw-timeattack-best'),
       scene: TimeAttackScene
     },
@@ -1158,6 +1166,7 @@ export function openProfile() {
   const recs = [
     ['Одиночный', loadBest()],
     ['Бот', loadBest('hw-follow-best')],
+    ['Круиз', loadBest('hw-cruise-best')],
     ['Чекпоинты C1', loadBest('hw-timeattack-best')],
     ['No Hesi', loadBest('hw-hardcore-best')],
     ['Дуэль Wangan', loadBest('hw-duel-best')],

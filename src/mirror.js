@@ -44,7 +44,7 @@ export class RearView {
       if(!car.group.visible||car.smashed||car.d>0)continue;
       this.track(car,run.partner?run.speed*.46:run.speed-car.worldSpeed);
     }
-    const rival=run.partner||run.leader;
+    const rival=run.partner||run.leader||run.opponent;
     if(rival){
       if(rival.d<0)this.track(rival,0);
       else this.cars.delete(rival);
@@ -116,7 +116,7 @@ export class RearView {
   }
   track(car,closing){
     const view=this.cars.get(car)||{color:car.group.getObjectByName('paint').material.color.getStyle()};
-    Object.assign(view,{d:car.d,x:car.lateral,closing,model:car.group.userData.model,flashing:!!car.flashing});
+    Object.assign(view,{d:car.d,x:car.lateral,closing,model:car.group.userData.model,flashSide:car.flashSide,flashing:!!car.flashing});
     this.cars.set(car,view);
   }
   drawCar(x,y,k,car,wet){
@@ -130,6 +130,13 @@ export class RearView {
     const roof=truck?2.45:h;
     g.fillStyle=car.color;
     g.beginPath();g.roundRect(-.9,-roof,1.8,roof-.17,[.36,.36,.1,.1]);g.fill();
+    if(car.flashSide){
+      g.fillStyle=car.flashSide<0?'#ff2638':'#387bff';
+      g.fillRect(car.flashSide*.29-.26,-roof-.13,.52,.13);
+      g.globalAlpha=.38;
+      g.fillRect(car.flashSide*.29-.55,-roof-.3,1.1,.42);
+      g.globalAlpha=1;
+    }
     g.fillStyle='#151c2d';g.fillRect(-.74,-roof+.12,1.48,roof-(truck?1.5:.95));
     g.fillRect(-.41,-.56,.82,.32);
     for(const side of [-1,1]){

@@ -31,7 +31,15 @@ export class ReplayRecorder {
       leader.signal=run.indicators.left[0].visible?-1:run.indicators.right[0].visible?1:0;
       leader.glow=run.leader.glow.opacity;
     }
+    const opponent=vehicle(run.opponent);
+    if(opponent){
+      opponent.brake=!!run.opponent.braking;
+      opponent.flash=run.opponent.flashSide;
+      opponent.stage=run.stage;
+    }
+    const gate=run.nextCheckpoint??run.nextTrap;
     this.frames.push({
+      opponent,gate:gate==null?null:gate-run.meters,
       roll:run.cockpit.ride.roll,pitch:run.cockpit.ride.pitch,steer:run.cockpit.ride.steer,
       yaw:run.chase.yaw,rpm:run.cockpit.power.rpm,shift:run.cockpit.power.shift,flash:run.cockpit.power.flash,gear:run.cockpit.power.gear,boost:run.boostBlend,
       t,scroll:highway.scroll,sky,speed:run.speed,px:run.playerX,vx:run.playerVX,

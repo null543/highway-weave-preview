@@ -62,7 +62,7 @@ export class PassFeel{
     for(const car of traffic){
       tap=Math.max(tap,this.sample(car,playerX,speed-(car.worldSpeed??speed)));
     }
-    const rival=run.partner||run.leader;
+    const rival=run.partner||run.leader||run.opponent;
     if(rival)this.sample(rival,playerX,-(rival.rate??run.track?.depth.v??0),true);
     // Compare the current speed with a slower follower to catch acceleration
     // without differentiating network samples or reacting to the spawn speed.
