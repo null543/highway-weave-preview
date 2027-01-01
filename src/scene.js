@@ -39,6 +39,11 @@ export class SceneManager {
     this.stage = stage;
     this.clock = new THREE.Clock();
     this.scene = null;
+    this.maxDpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 1.65);
+    this.dpr = this.maxDpr;
+    this.frameMs = 16.6;
+    this.slowTime = 0;
+    this.fastTime = 0;
 
     // The panel can be any shape, a phone's or a wide window's, and can change
     // while the game runs, so the canvas follows the element rather than the
@@ -75,6 +80,34 @@ export class SceneManager {
     if (this.scene) this.scene.resize(width, height);
   }
 
+  adaptDpr(dt) {
+    this.frameMs += (dt * 1000 - this.frameMs) * 0.08;
+    let next = this.dpr;
+    if (this.frameMs > 20.5 && this.dpr > 1) {
+      this.slowTime += dt;
+      this.fastTime = 0;
+      if (this.slowTime >= 1.5) {
+        next = Math.max(1, +(this.dpr - 0.15).toFixed(2));
+        this.slowTime = 0;
+      }
+    } else if (this.frameMs < 14.5 && this.dpr < this.maxDpr) {
+      this.fastTime += dt;
+      this.slowTime = 0;
+      if (this.fastTime >= 4) {
+        next = Math.min(this.maxDpr, +(this.dpr + 0.1).toFixed(2));
+        this.fastTime = 0;
+      }
+    } else {
+      this.slowTime = 0;
+      this.fastTime = 0;
+    }
+    if (next !== this.dpr && this.stage.clientWidth > 0 && this.stage.clientHeight > 0) {
+      this.dpr = next;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(this.stage.clientWidth, this.stage.clientHeight, false);
+    }
+  }
+
   run() {
     // setAnimationLoop rather than requestAnimationFrame: it pauses when the
     // page is hidden, which rAF does not reliably do in a web view.
@@ -87,6 +120,9 @@ export class SceneManager {
       if (this.scene) {
         this.scene.update(dt);
         this.renderer.render(this.scene.root, this.camera);
+        if (dt > 0 && dt < 0.08 && typeof this.renderer.setPixelRatio === 'function') {
+          this.adaptDpr(dt);
+        }
       }
     });
   }

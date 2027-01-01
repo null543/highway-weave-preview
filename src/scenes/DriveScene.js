@@ -6,7 +6,7 @@ import {Steering} from '../steering.js';
 import {Chase} from '../chase.js';
 import {tunnelAt} from '../tunnel.js';
 import {Spray} from '../spray.js';
-import {Mileage} from '../profile.js';
+import {Mileage,recordRun} from '../profile.js';
 import {steerBody} from '../motion.js';
 import {motor,soundButton,driveSound,effect,unlock} from '../sound.js';
 // The run itself: four lanes of open road seen through the windscreen, traffic
@@ -107,7 +107,7 @@ export class DriveScene extends Scene {
     // Turbo: a gauge, glowing boost strips on the tarmac, and the streaks that
     // scream past the glass while it runs.
     this.turbo = this.arcade ? .45 : 0;
-    this.combo=this.topCombo=this.closePasses=0;
+    this.combo=this.topCombo=this.closePasses=this.topSpeed=0;
     this.comboUntil=this.noticeUntil=0;
     this.section=-1;
     this.boostTime = 0;
@@ -301,6 +301,7 @@ export class DriveScene extends Scene {
     this.baseSpeed = Math.min(MAX_SPEED, START_SPEED + this.time * ACCEL);
     this.updateBoost(dt);
     this.speed = this.baseSpeed * (1 + (BOOST_SPEED - 1) * this.boostBlend);
+    this.topSpeed=Math.max(this.topSpeed||0,Math.round(this.speed*3.6));
     this.meters += this.speed * dt;
     this.mileage.track(this.meters);
 
@@ -741,6 +742,8 @@ export class DriveScene extends Scene {
       this.hintEl = null;
     }
 
+    this.mileage.track(this.meters,true);
+    recordRun({topSpeed:this.topSpeed||0,topCombo:this.topCombo||0,closePasses:this.closePasses||0});
     const score = this.score();
     if (score > this.best) {
       this.best = score;

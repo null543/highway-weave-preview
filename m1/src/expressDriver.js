@@ -4,13 +4,15 @@ import {LANES} from './highway.js';
 // slower flow. The clock is in relative metres so nitro cannot move a
 // neighbouring pack through the driver between two frames.
 const clearAhead=126;
+const palette=[0x20b2b1,0xdbe6f2,0x3b4858,0x1c63d6,0x9b2740];
 export class ExpressDriver {
   due=3;
+  spawnIndex=0;
   constructor(run){
     const group=run.kit.make('sedan',3);
     group.visible=false;
-    group.getObjectByName('paint').material.color.setHex(0x20b2b1);
-    this.car={group,kind:'sedan',hitW:.8,hitL:1.85,active:false,express:true,yaw:0};
+    group.getObjectByName('paint').material.color.setHex(palette[0]);
+    this.car={group,kind:'sedan',hitW:.8,hitL:1.85,active:false,express:true,yaw:0,flashing:false};
     run.root.add(group);
     run.traffic.push(this.car);
   }
@@ -42,8 +44,9 @@ export class ExpressDriver {
         (c.plan?.exit===lane||c.plan?.start===lane||c.plan?.lane===lane||Math.abs(c.lateral-x)<2)))continue;
       if(run.route?.some(r=>r.d<clearAhead&&(r.from===lane||r.to===lane)))continue;
       const car=this.car;
+      car.group.getObjectByName('paint').material.color.setHex(palette[this.spawnIndex++%palette.length]);
       Object.assign(car,{d:-21,lateral:x,active:true,passed:false,nearMissed:false,
-        smashed:false,smashT:0,worldSpeed:run.speed,progress:0,yielding:false});
+        smashed:false,smashT:0,worldSpeed:run.speed,progress:0,yielding:false,flashing:false});
       car.group.visible=true;
       car.group.rotation.set(0,0,0);
       run.placeTrafficCar(car);
@@ -71,6 +74,7 @@ export class ExpressDriver {
       car.rate=Math.max(-.56,car.rate-distance*.064);
       car.d=Math.min(-4.5,old+distance*car.rate);
       car.group.brake(true);
+      car.flashing=false;
     }else{
       car.progress+=closing*dt;
       const p=car.progress;
@@ -78,8 +82,12 @@ export class ExpressDriver {
       const u=Math.min(1,Math.max(0,(p-56)/38));
       car.d=-21+.61*p-1.61*(38*u*u*u*(1-.5*u)+Math.max(0,p-94));
       car.group.brake(u>.02&&u<.95);
+      const pulse=(run.time*4.5)%3;
+      car.flashing=car.d< -3&&car.d> -19&&(pulse<.45||(pulse>.7&&pulse<1.15));
     }
     car.worldSpeed=run.speed+(car.d-old)/Math.max(dt,.00001);
-    return car.yielding?car.d< -24:car.progress>94&&car.d< -8;
+    const done=car.yielding?car.d< -24:car.progress>94&&car.d< -8;
+    if(done)car.flashing=false;
+    return done;
   }
 }

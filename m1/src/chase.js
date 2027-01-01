@@ -1,7 +1,7 @@
 import {RearView} from './mirror.js';
 import * as THREE from 'three';
 import {softDiscTexture} from './textures.js';
-import {applyPaint,profile} from './profile.js';
+import {applyPaint,applyCaliper,profile} from './profile.js';
 
 const {clamp}=THREE.MathUtils;
 const follow=(a,b,k,dt)=>a+(b-a)*-Math.expm1(-k*dt);
@@ -13,7 +13,9 @@ export class Chase {
   lift=0;
   constructor(run){
     const player=this.car=run.kit.make('coupe');
-    applyPaint(player,profile().paint);
+    const saved=profile();
+    applyPaint(player,saved.paint);
+    applyCaliper(player,saved.caliper);
     const finish=player.getObjectByName('paint').material;
     const bonnet=run.cockpit.interior.hood.material[0];
     bonnet.color.copy(finish.color);

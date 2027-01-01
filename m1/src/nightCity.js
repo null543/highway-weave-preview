@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import {PERIOD} from './route.js';
 import {softDiscTexture} from './textures.js';
 
-const palette=[0xff3976,0x33e8ff,0xffac47,0x9683ff,0x49ffce,0xff654b];
+const palette=[0xff3976,0x33e8ff,0xffac47,0x9683ff,0x49ffce,0xff654b,0x30d8ff,0xff8c38];
 const labels=[
   ['夜桜','SAKURA','FM  82.4'],['湾岸','BAYSIDE','P  /  24H'],
   ['食堂','RAMEN','OPEN  24H'],['銀河','GALAXY','ARCADE'],
-  ['緑茶','MATCHA','TEA ROOM'],['赤坂','AKASAKA','HOTEL']
+  ['緑茶','MATCHA','TEA ROOM'],['赤坂','AKASAKA','HOTEL'],
+  ['深夜','MIDNIGHT','TUNING'],['湾岸','WANGAN','PA / 24H']
 ];
 // Slots follow the same absolute route as the bridge, the train and tunnel.
 // Keep the right-hand skyline open on the approach to the observation tower.
@@ -18,9 +19,9 @@ export function nearTower(distance){
 
 function facades(){
   const c=document.createElement('canvas');
-  c.width=1536;c.height=512;
+  c.width=2048;c.height=512;
   const g=c.getContext('2d');
-  for(let i=0;i<6;i++){
+  for(let i=0;i<8;i++){
     const [jp,title,tag]=labels[i],neon='#'+palette[i].toString(16).padStart(6,'0');
     g.save();g.translate(256*i,0);
     g.fillStyle='#111627';g.fillRect(0,0,256,512);
@@ -117,7 +118,7 @@ export function nightCity(road){
   const material=new THREE.MeshBasicMaterial({map:facades()});
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float shop;\n'+shader.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\n vMapUv.x=(shop+.009+.982*vMapUv.x)/6.;');
+      '#include <uv_vertex>\n vMapUv.x=(shop+.009+.982*vMapUv.x)/8.;');
   };
   const buildings=new THREE.InstancedMesh(shape,material,32);
   const halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
@@ -143,7 +144,7 @@ export function nightCity(road){
       for(const side of [-1,1]){
         if((k%3===1&&side===1)||(k%3===2&&side===-1))continue;
         const ahead=d+(side<0?0:4);
-        const tile=(k*5+(side<0?0:2))%6;
+        const tile=(k*5+(side<0?0:2))%8;
         const h=7.6+((k*3+side+6)%5)*1.12;
         const x=road.xAt(ahead)+side*(12.7+(k%2)*1.6);
         pose.position.set(x,h*.5-.4,-ahead);

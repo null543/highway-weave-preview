@@ -34,8 +34,14 @@ export function trafficPose(car,d,closing,speed,time,viewOffset=0){
   const f=Math.min(1,Math.max(0,(109-d)/54));
   car.lateral=path+plan.bias+correction*Math.sin(Math.PI*f)**2;
   car.yaw+=Math.atan2(correction*closing*Math.PI/54*Math.sin(2*Math.PI*f),Math.max(14,car.worldSpeed));
-  const blink=d<finish+84&&d>finish&&time%.64<.35;
-  car.group.signal(blink?Math.sign(shift):0);
+  if(shift!==0){
+    const blink=d<finish+84&&d>finish&&time%.64<.35;
+    car.group.signal(blink?Math.sign(shift):0);
+  }else if(car.braking&&plan.hazard&&d>24){
+    car.group.signal(time%.56<.28?2:0);
+  }else{
+    car.group.signal(0);
+  }
 }
 
 // A manoeuvre only uses an empty neighbouring lane. Never start halfway
@@ -58,10 +64,15 @@ export function planPack(rows,d,random=Math.random,reserved){
 
 export function assignDriver(car,row,random=Math.random){
   const truck=car.kind==='truck';
-  const pace=truck?5+3*random():car.kind==='van'?1+4*random():-8+random()*9;
-  car.plan={lane:row.lane,start:row.start,finish:row.finish??42,pace,bias:(random()-.5)*(truck?.06:.22)};
+  const style=random();
+  const fast=style<.28&&!truck&&car.kind==='sedan';
+  const cautious=style>.72;
+  const pace=truck?5+3*random():car.kind==='van'?1+4*random():fast?-10+random()*6:-8+random()*9;
+  const spread=truck?.05:fast?.12:cautious?.26:.22;
+  car.plan={lane:row.lane,start:row.start,finish:row.finish??42,pace,bias:(random()-.5)*spread};
   car.plan.exit=row.exit;
   car.plan.reaction=row.reaction??0;
+  car.plan.hazard=truck?car.plan.reaction>=3.8:cautious&&car.plan.reaction>=4;
   if(car.plan.reaction&&row.start===row.lane)car.plan.correction=-car.plan.bias*.9;
   car.reference=car.d;
   car.yaw=0;

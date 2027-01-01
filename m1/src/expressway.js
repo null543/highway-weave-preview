@@ -53,10 +53,28 @@ function direction(jp,en,route){
 
 const routes=[['渋谷','Shibuya','3'],['銀座','Ginza','C1'],['新宿','Shinjuku','4'],['湾岸','Bayshore','B']];
 
+function ledPanel(speed,text,accent){
+  return map(256,128,g=>{
+    g.fillStyle='#0c1018';g.fillRect(0,0,256,128);
+    g.strokeStyle='#394354';g.lineWidth=6;g.strokeRect(3,3,250,122);
+    // Speed limit ring on the left.
+    g.strokeStyle='#ff3c30';g.lineWidth=7;
+    g.beginPath();g.arc(54,60,34,0,Math.PI*2);g.stroke();
+    g.fillStyle='#ffd56e';g.font='bold 34px sans-serif';
+    g.textAlign='center';g.textBaseline='middle';
+    g.fillText(speed,54,62);
+    // LED matrix route line and lane arrows.
+    g.fillStyle=accent;g.font='bold 24px sans-serif';
+    g.fillText(text,172,42,138);
+    g.fillStyle='#55ff9e';g.font='bold 26px sans-serif';
+    g.fillText('↓  ↓  ↓  ↓',172,86);
+  });
+}
+
 // Each crossing has a stable world coordinate. All poses are functions of
 // scroll and race time so rewinding never advances a second simulation.
 export function expressway(root){
-  const structure=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),128);
+  const structure=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),168);
   const windows=new THREE.InstancedMesh(new THREE.PlaneGeometry(13,2.85),
     new THREE.MeshBasicMaterial({map:carriage()}),12);
   for(const mesh of [structure,windows]){
@@ -70,6 +88,11 @@ export function expressway(root){
     root.add(sign);
     return sign;
   });
+  const ledBoards=[
+    new THREE.Mesh(new THREE.PlaneGeometry(3.1,1.15),new THREE.MeshBasicMaterial({map:ledPanel('60','C1 速度注意','#ffba4a')})),
+    new THREE.Mesh(new THREE.PlaneGeometry(3.1,1.15),new THREE.MeshBasicMaterial({map:ledPanel('80','湾岸 順調','#66f2ff')}))
+  ];
+  for(const b of ledBoards){b.visible=false;root.add(b);}
   const canvas=map(16,128,g=>{
     const shade=g.createLinearGradient(0,0,0,128);
     for(const [t,col] of [[0,'#00000000'],[.32,'#00000088'],[.68,'#00000088'],[1,'#00000000']])shade.addColorStop(t,col);
@@ -99,6 +122,7 @@ export function expressway(root){
     count=windows.count=shadows.count=0;
     road.cover=0;
     for(const sign of signs)sign.visible=false;
+    for(const b of ledBoards)b.visible=false;
     const first=Math.max(0,Math.floor((road.scroll-168)/336));
     for(let i=first;i<=first+2;i++){
       const d=168+i*336-road.scroll;
@@ -133,12 +157,21 @@ export function expressway(root){
       const d=78+336*i-road.scroll;
       if(d>420||d< -28)continue;
       origin(road,d);
-      for(const side of [-1,1])box(side*5.84,3.69,0,.24,7.38,.29,0x455068);
+      for(const side of [-1,1]){
+        box(side*5.84,3.69,0,.24,7.38,.29,0x455068);
+        box(side*5.84,7.42,.24,1.2,.09,.08,side<0?0xffb547:0x60e4ff);
+      }
       box(0,7.25,0,12.05,.34,.41,0x667995);
       const sign=signs[i%signs.length];
       place(i%2?-1.35:1.35,6.56,.26,1,1,1);
       sign.position.copy(pose.position);sign.rotation.copy(pose.rotation);
       sign.visible=true;
+      const led=ledBoards[i%ledBoards.length];
+      if(!led.visible){
+        place(i%2?3.25:-3.25,6.56,.26,1,1,1);
+        led.position.copy(pose.position);led.rotation.copy(pose.rotation);
+        led.visible=true;
+      }
     }
     windows.material.color.setScalar(1-.27*weather.night);
     shadows.material.opacity=.85-.4*weather.night;

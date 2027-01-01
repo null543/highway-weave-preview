@@ -5,7 +5,7 @@ import {Scene} from '../scene.js';
 import {VehicleKit} from '../cars.js';
 import {clearHUD} from '../hud.js';
 import {el} from '../ui.js';
-import {paints,profile,save,applyPaint} from '../profile.js';
+import {paints,calipers,cabins,profile,save,applyPaint,applyCaliper,rankFor,unlockCount} from '../profile.js';
 import {softDiscTexture} from '../textures.js';
 
 export class GarageScene extends Scene {
@@ -41,14 +41,19 @@ export class GarageScene extends Scene {
     const back=el('button','garage-back','‹   В меню');
     back.onclick=()=>this.game.start(this.game.menu);
     const title=el('div','garage-title','ГАРАЖ');
+    const p0=profile();
+    const stats=el('div','garage-stats',`${rankFor(p0)} · ${(p0.meters/1000).toFixed(1)} км · ${p0.topSpeed} км/ч · ${p0.totalPasses} обг.`);
+    applyPaint(car,p0.paint);
+    applyCaliper(car,p0.caliper);
     const panel=el('section','garage');
+    const tabs=el('div','garage-tabs');
     const name=el('h2'),note=el('p'),row=el('div','swatches'),choose=el('button','duo-button primary');
     const progress=el('progress');
-    panel.append(name,note,progress,row,choose);
+    panel.append(tabs,name,note,progress,row,choose);
     const rev=this.rev=el('button','rev','Держи газ');
     const sound=soundButton();
     sound.classList.add('garage-sound');
-    document.getElementById('hud').append(back,title,panel,rev,sound);
+    document.getElementById('hud').append(back,title,stats,panel,rev,sound);
     this.rpm=900;
     this.releaseAge=1;
     this.flame=new THREE.MeshBasicMaterial({map:softDiscTexture(),color:0xff9a42,
@@ -80,34 +85,63 @@ export class GarageScene extends Scene {
     rev.onkeydown=e=>{if(['Space','Enter'].includes(e.code))press()};
     rev.onkeyup=rev.onblur=this.release;
     window.addEventListener('blur',this.release);
+    const categories=[
+      {key:'paint',title:'Кузов',items:paints,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyPaint(car,i)},
+      {key:'caliper',title:'Суппорты',items:calipers,unit:'обг.',metric:p=>p.totalPasses,scale:1,apply:(i)=>applyCaliper(car,i)},
+      {key:'cabin',title:'Салон',items:cabins,unit:'км',metric:p=>p.meters,scale:1000,apply:()=>{}}
+    ];
+    let currentTab=categories[0];
+    let choices=[];
     const preview=index=>{
-      const p=profile(),[label,color,km]=paints[index];
-      const locked=p.meters<km*1000;
-      const next=locked?paints[index]:paints.find(a=>a[2]*1000>p.meters);
-      applyPaint(car,index);
+      const p=profile(),cat=currentTab,[label,color,req]=cat.items[index]||cat.items[0];
+      const val=cat.metric(p),need=req*cat.scale;
+      const locked=val<need;
+      const next=locked?cat.items[index]:cat.items.find(a=>a[2]*cat.scale>val);
+      cat.apply(index);
       this.rim.color.set(color);
       this.glow.color.set(color);
       name.textContent=label;
-      note.textContent=next?'До «'+next[0]+'» ещё '+Math.ceil(next[2]*1000-p.meters)+' м':'Все цвета открыты';
-      progress.max=next?next[2]*1000:1;
-      progress.value=next?p.meters:1;
+      if(next){
+        const left=cat.scale===1000?Math.ceil(next[2]*1000-val)+' м':Math.ceil(next[2]-val)+' обг.';
+        note.textContent='До «'+next[0]+'» ещё '+left;
+      }else{
+        note.textContent='Все открыто';
+      }
+      progress.max=next?next[2]*cat.scale:1;
+      progress.value=next?val:1;
       progress.style.accentColor=color;
       choices.forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
-      choose.disabled=locked||index===p.paint;
-      choose.textContent=locked?'Откроется на '+km+' км':index===p.paint?'Установлено':'Выбрать цвет';
-      choose.onclick=()=>{if(!locked){save({paint:index});preview(index)}};
+      choose.disabled=locked||index===p[cat.key];
+      choose.textContent=locked?'Откроется на '+req+' '+cat.unit:index===p[cat.key]?'Установлено':'Выбрать';
+      choose.onclick=()=>{if(!locked){save({[cat.key]:index});preview(index)}};
     };
-    const choices=paints.map(([label,color,km],i)=>{
-      const b=el('button','swatch');
-      b.style.backgroundColor=color;
-      b.setAttribute('aria-label',label+' · '+km+' км');
-      if(profile().meters<km*1000)b.classList.add('locked');
-      b.onclick=()=>preview(i);
-      row.append(b);
+    const showTab=cat=>{
+      currentTab=cat;
+      tabButtons.forEach((b,i)=>b.setAttribute('aria-pressed',categories[i]===cat));
+      const p=profile();
+      applyPaint(car,p.paint);
+      applyCaliper(car,p.caliper);
+      row.replaceChildren();
+      const val=cat.metric(p);
+      choices=cat.items.map(([label,color,req],i)=>{
+        const b=el('button','swatch');
+        b.style.backgroundColor=color;
+        b.setAttribute('aria-label',label+' · '+req+' '+cat.unit);
+        if(val<req*cat.scale)b.classList.add('locked');
+        b.onclick=()=>preview(i);
+        row.append(b);
+        return b;
+      });
+      preview(p[cat.key]);
+    };
+    const tabButtons=categories.map(cat=>{
+      const b=el('button','garage-tab',cat.title);
+      b.onclick=()=>showTab(cat);
+      tabs.append(b);
       return b;
     });
-    preview(profile().paint);
-    save({seen:paints.filter(p=>p[2]*1000<=profile().meters).length});
+    showTab(categories[0]);
+    save({seen:paints.filter(p=>p[2]*1000<=p0.meters).length,seenAll:unlockCount(p0)});
     const canvas=this.game.renderer.domElement;
     this.handlers={
       pointerdown:e=>{

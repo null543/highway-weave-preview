@@ -310,8 +310,11 @@ export class Highway {
     streak.map=glintTexture();
     const streakGeo=new THREE.PlaneGeometry(.91,15).rotateX(-Math.PI/2);
     this.streaks=new THREE.InstancedMesh(streakGeo,streak,LAMP_COUNT);
-    this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.145,.076,.38),
-      new THREE.MeshBasicMaterial({color:0xffbd64}),LAMP_COUNT);
+    this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.145,.09,.44),
+      new THREE.MeshBasicMaterial({color:0xffffff}),LAMP_COUNT);
+    const markerLeft=new THREE.Color(0xe4f5ff),markerRight=new THREE.Color(0xffb648);
+    for(let i=0;i<LAMP_COUNT;i++)this.markers.setColorAt(i,i%2===0?markerLeft:markerRight);
+    this.markers.instanceColor.needsUpdate=true;
     for (const mesh of [this.markers,this.poles, this.arms, this.heads, this.pools,this.halos,this.streaks]) {
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -381,7 +384,11 @@ export class Highway {
       this.lampD[i] = d;
 
       const markerD=d+LAMP_STEP/2;
-      this.matrix.makeTranslation(this.xAt(markerD)+this.lampSide[i]*(ROAD_HALF+1.01),.81,-markerD);
+      if(bayOffset(this.scroll+markerD)>=0||tunnelAt(this.scroll+markerD)>=0){
+        this.matrix.makeScale(0,0,0);
+      }else{
+        this.matrix.makeTranslation(this.xAt(markerD)+this.lampSide[i]*(ROAD_HALF+1.01),.81,-markerD);
+      }
       this.markers.setMatrixAt(i,this.matrix);
       if(bayOffset(this.scroll+d)>=0){
         this.matrix.makeScale(0,0,0);

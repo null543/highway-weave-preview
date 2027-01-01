@@ -168,7 +168,8 @@ function district(root,blocks){
         }
       }else{
         box(x,top+4,z,.22,8,.22,0x393e59);
-        box(x,top+8,z,.56,.58,.56,0xff3345);
+        const strobe=Math.sin(road.clock*2.1+i*1.37)>.25?0xff2b40:0x4b101e;
+        box(x,top+8,z,.56,.58,.56,strobe);
         box(x-side*5.92,top/2,z+6.52,.16,top,.16,tint);
       }
     }

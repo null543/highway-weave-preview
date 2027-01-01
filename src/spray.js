@@ -25,24 +25,34 @@ export class Spray {
     cloud.material.opacity=.32*rain;
     cloud.material.color.setScalar(1-.42*night);
     cloud.count=0;
-    for(const c of run.traffic)this.trail(c.group,c.kind,time);
+    for(const c of run.traffic){
+      const slip=Math.min(1,Math.abs(c.yaw||0)*6);
+      this.trail(c.group,c.kind,time,slip,Math.sign(c.yaw||0));
+    }
     const rival=run.partner||run.leader;
-    if(rival)this.trail(rival.group,'coupe',time);
-    if(player)this.trail(player,'coupe',time);
+    if(rival){
+      const slip=Math.min(1,Math.abs(rival.yaw||0)*6);
+      this.trail(rival.group,'coupe',time,slip,Math.sign(rival.yaw||0));
+    }
+    if(player){
+      const vx=run.playerVX||0;
+      this.trail(player,'coupe',time,Math.min(1,Math.abs(vx)/7),Math.sign(vx));
+    }
     cloud.instanceMatrix.needsUpdate=true;
     if(cloud.instanceColor)cloud.instanceColor.needsUpdate=true;
   }
-  trail(group,kind,t){
+  trail(group,kind,t,slip=0,dir=0){
     if(!group.visible||group.position.z>2||group.position.z< -58)return;
     const model=this.pose,cloud=this.cloud;
     const rear=kind==='truck'?3.96:kind==='van'?2.27:2.1;
     const angle=group.rotation.y,cos=Math.cos(angle),sin=Math.sin(angle);
+    const boost=1+.28*slip;
     for(let i=0;i<12;i++){
       const side=i%2?1:-1;
       const u=(t*2.35+i*.421+rear)%1;
-      const x=side*(.78+.49*u),z=rear+3.8*u;
+      const x=side*(.78+(.49+.24*slip)*u)-dir*slip*.38*u,z=rear+3.8*u;
       model.position.set(group.position.x+x*cos+z*sin,.12+.38*u,group.position.z+z*cos-x*sin);
-      model.scale.set(.4+1.6*u,.24+1.1*u,1);
+      model.scale.set((.4+1.6*u)*boost,(.24+1.1*u)*boost,1);
       const fade=Math.sin(Math.PI*u);
       model.scale.multiplyScalar(fade);
       model.updateMatrix();

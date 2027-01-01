@@ -95,7 +95,10 @@ export class RearView {
         g.fillStyle=tube?'#bcf7ff':'#ffe6b4';
         g.fillRect(x-k*.48,y,k,.22*k);
         g.fillStyle='#fff3c42b';g.fillRect(x-k*.8,y-k*.16,k*1.6,.6*k);
-        if(s.wet>.2)line(x,ground(d),x,ground(d)+k,k*.2,'#ffd3904d');
+        if(s.wet>.2){
+          line(x,ground(d),x,ground(d)+k,k*.2,'#ffd3904d');
+          if(!tube&&s.lamp>.2)line(x+side*k*.25,ground(d),x+side*k*.25,ground(d)+k*1.8,k*.14,side<0?'#49e8ff33':'#ff4b8233');
+        }
       }
     }
     for(const car of [...this.cars.values()].sort((a,b)=>a.d-b.d)){
@@ -109,7 +112,7 @@ export class RearView {
   }
   track(car,closing){
     const view=this.cars.get(car)||{color:car.group.getObjectByName('paint').material.color.getStyle()};
-    Object.assign(view,{d:car.d,x:car.lateral,closing,model:car.group.userData.model});
+    Object.assign(view,{d:car.d,x:car.lateral,closing,model:car.group.userData.model,flashing:!!car.flashing});
     this.cars.set(car,view);
   }
   drawCar(x,y,k,car,wet){
@@ -127,8 +130,13 @@ export class RearView {
     g.fillRect(-.41,-.56,.82,.32);
     for(const side of [-1,1]){
       const x=side*.645;
-      g.fillStyle='#95ceff48';g.fillRect(x-.29,-.83,.58,.42);
-      g.fillStyle='#f6ffff';g.fillRect(x-.19,-.69,.38,.13);
+      if(car.flashing){
+        g.fillStyle='#d8f4ff88';g.fillRect(x-.54,-1.08,1.08,.92);
+        g.fillStyle='#f4fbff';g.fillRect(x-.31,-.81,.62,.36);
+      }else{
+        g.fillStyle='#95ceff48';g.fillRect(x-.29,-.83,.58,.42);
+        g.fillStyle='#f6ffff';g.fillRect(x-.19,-.69,.38,.13);
+      }
       if(wet>.2)g.fillRect(x-.09,.06,.18,.27*wet);
     }
     g.restore();

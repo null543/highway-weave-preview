@@ -78,7 +78,7 @@ export class WetRoad{
     for(const side of [-1,1]){
       const x=group.position.x+sin*rear+side*width*cos;
       const z=group.position.z+cos*rear-side*width*sin;
-      const turn=group.turn===side;
+      const turn=group.turn===side||group.turn===2;
       this.project(x,truck?.64:.79,z,turn?amber:red,brake?.91:.71,brake?9:6,brake?1.55:turn?1.18:.82);
     }
   }

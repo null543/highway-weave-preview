@@ -2,7 +2,7 @@ import {assignDriver,trafficPose} from '../traffic.js';
 import {BAY_START} from '../route.js';
 import {ENTRY} from '../tunnel.js';
 import {Ride} from '../ride.js';
-import {paints,profile} from '../profile.js';
+import {hasNewUnlock,profile} from '../profile.js';
 import {GarageScene} from './GarageScene.js';
 import {openDaily} from './DailyScene.js';
 import {openDuo} from '../duo.js';
@@ -95,7 +95,7 @@ export class MenuScene extends Scene {
       const b=el('button','extra');
       b.append(icon(symbol),name);
       b.onclick=action;
-      if(name==='Гараж'&&paints.filter(p=>p[2]*1000<=profile().meters).length>profile().seen)b.classList.add('has-paint');
+      if(name==='Гараж'&&hasNewUnlock(profile()))b.classList.add('has-paint');
       extras.append(b);
     }
     menu.querySelector('nav').append(extras);

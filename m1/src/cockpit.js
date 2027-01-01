@@ -1,6 +1,7 @@
 import {Windscreen} from './windscreen.js';
 import {Powertrain} from './powertrain.js';
 import {Ride} from './ride.js';
+import {cabinAccent,profile} from './profile.js';
 // One bundle for everything that surrounds the driver: the lights, the weather,
 // the sky, the road, the cabin and the camera that sits inside it. Both scenes
 // drive the same cockpit; the menu just cruises it slowly with the weather
@@ -112,7 +113,7 @@ export class Cockpit {
     wheel.z+=(-lean*.62-ride.steer*10-wheel.z)*-Math.expm1(-20*dt);
     this.power.update(dt,speed*3.6,boost);
     if(this.cabin.visible){
-      if(!this.driveDisplay)this.driveDisplay=fitSportCabin(this.interior);
+      if(!this.driveDisplay)this.driveDisplay=fitSportCabin(this.interior,this.highway);
       this.driveDisplay(dt,speed*3.6,this.time,this.power,boost);
     }
 
@@ -219,11 +220,15 @@ export class Cockpit {
 
 
 // Dashboard instruments are physical surfaces in the cabin, not HUD overlays.
-function fitSportCabin({group, wheel}) {
+function fitSportCabin({group, wheel}, highway) {
   wheel.position.y = .844;
   const metal = new THREE.MeshStandardMaterial({color:0xc6cbd2, metalness:.38, roughness:.24});
   const black = new THREE.MeshBasicMaterial({color:0x080c12});
-  const light = new THREE.MeshBasicMaterial({color:0x60dcff});
+  const ambientBase = new THREE.Color(cabinAccent(profile().cabin));
+  const metalBase = new THREE.Color(0x58606b);
+  const shiftTone = new THREE.Color(0xff4a2b);
+  const boostTone = new THREE.Color(0x88f4ff);
+  const light = new THREE.MeshBasicMaterial({color:ambientBase.clone()});
   function put(parent, geo, mat, x,y,z) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x,y,z);
@@ -380,7 +385,12 @@ function fitSportCabin({group, wheel}) {
     const pulse=Math.sin(Math.PI*shift/.32);
     paddles[0].rotation.x=previous>gear?pulse*.32:0;
     paddles[1].rotation.x=previous<gear?pulse*.32:0;
-    light.color.setRGB(.11+.89*pulse,.65-.42*pulse,1-.9*pulse);
+    light.color.copy(ambientBase).lerp(boostTone,Math.min(1,boost)*.6).lerp(shiftTone,pulse*.9);
+    const wash=highway?.wash;
+    if(wash){
+      const level=Math.min(1,(wash.intensity||0)/63)*.36;
+      metal.emissive.copy(metalBase).lerp(wash.color,level);
+    }
     if(time<nextDraw) return;
     nextDraw=time+.04;
     g.fillStyle=gradient; g.fillRect(0,0,1024,192);

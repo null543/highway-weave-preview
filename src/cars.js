@@ -256,10 +256,10 @@ function build(kind,env) {
           const a=i*Math.PI*.4;
           add(new THREE.BoxGeometry(.014,.014,.014),black,s*.178,.048*Math.cos(a),.048*Math.sin(a),hub);
         }
-        // Fixed performance caliper baked into trim so it stays static while the wheel spins.
+        // Fixed performance caliper in its own batch so color stays static while the wheel spins.
         const rearAxle=z>0;
         const cz=z+(rearAxle?-.145:.145);
-        box(0xd8202c,s*(w+.027),r+.055,cz,.026,.125,.072);
+        add(new THREE.BoxGeometry(.026,.125,.072),null,s*(w+.027),r+.055,cz,'caliper');
         box(0x20242c,s*(w+.029),r+.055,cz+(rearAxle?.022:-.022),.02,.10,.05);
       }
     }
@@ -292,6 +292,7 @@ function build(kind,env) {
     g.setIndex(b.indices);
     const shiny=key==='paint'||key==='glass';
     const mat=key==='lights'||key==='brake'||key==='left'||key==='right' ? new THREE.MeshBasicMaterial({vertexColors:true}) :
+      key==='caliper' ? new THREE.MeshStandardMaterial({vertexColors:true,color:0xd8202c,roughness:.35,metalness:.35}) :
       new THREE.MeshStandardMaterial({vertexColors:true,roughness:key==='glass'?.13:shiny?.245:.56,
         metalness:shiny?.48:.12,envMap:shiny?env:null,envMapIntensity:key==='glass'?1.5:1.04});
     const mesh=new THREE.Mesh(g,mat);
@@ -342,6 +343,11 @@ export class VehicleKit {
       }
       group.add(shell);
       group.shell=shell;
+      const caliper=group.getObjectByName('caliper');
+      if(caliper){
+        caliper.material=caliper.material.clone();
+        caliper.material.color.setHex(0xd8202c);
+      }
       group.suspend=(roll,pitch,steer)=>{
         shell.rotation.set(pitch,0,roll);
         // Roll centre sits just above the wheel hubs.
@@ -379,10 +385,11 @@ export class VehicleKit {
       flare.position.set(0,kind==='truck'?.64:.8,kind==='truck'?4.04:kind==='van'?2.34:2.14);
       group.add(flare);
       group.signal=direction=>{
+        const hazard=direction===2;
         flare.visible=!!direction;
-        flare.position.x=direction*(kind==='truck'?.91:kind==='van'?.77:.7);
-        left.visible=direction<0;
-        right.visible=direction>0;
+        flare.position.x=hazard?0:direction*(kind==='truck'?.91:kind==='van'?.77:.7);
+        left.visible=hazard||direction<0;
+        right.visible=hazard||direction>0;
         group.turn=direction;
       };
     }
