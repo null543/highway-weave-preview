@@ -108,25 +108,38 @@ const common=`
   float sMod=mod(hwRoute.x+ahead,1008.);
   float bayMask=smoothstep(534.,542.,sMod)*(1.-smoothstep(714.,722.,sMod));
   float tunMask=smoothstep(210.,220.,sMod)*(1.-smoothstep(380.,390.,sMod));
+  // Deterministic viaduct shelter masks (168, 504, 840 m; period 336 m).
+  float viaDist=abs(mod(sMod-168.+168.,336.)-168.);
+  float viaMask=(1.-smoothstep(3.2,8.8,viaDist))*(1.-tunMask)*(1.-bayMask);
+  float skyShelter=max(tunMask,viaMask*.85);
   float openMask=max(0.,(1.-bayMask)*(1.-tunMask));
+  // Tracked-in tunnel wetness apron: ~28 m wet entry tapering to damp interior,
+  // ramping back to full wet over the last ~20 m before exit.
+  float tunIn=sMod-216.;
+  float tunWetApron=max(1.-smoothstep(2.,28.,tunIn),smoothstep(148.,168.,tunIn));
+  float tunDryFactor=mix(1.,mix(.26,1.,tunWetApron),tunMask);
+  // Warm threshold luminance bridge at tunnel entry/exit portals.
+  float portalBridge=(exp2(-.012*tunIn*tunIn)+exp2(-.016*(tunIn-168.)*(tunIn-168.)))*hwStreet.z;
   // Evaluate the two nearest physical lamp pairs so pools sum smoothly across
   // the 9 m midpoint with zero discontinuity at segment boundaries.
   float row0=mod(ahead+hwStreet.x,18.);
   float row1=row0-18.;
   float wash0=exp2(-.046*row0*row0);
   float wash1=exp2(-.046*row1*row1);
-  float outdoorWash=(wash0+wash1)*hwStreet.z*openMask;
+  float outdoorWash=(wash0+wash1)*hwStreet.z*openMask*(1.-.45*viaMask);
   float tunRow=mod(sMod-216.+6.,12.)-6.;
-  float tunWash=(.62+.44*exp2(-.12*tunRow*tunRow))*tunMask*max(hwStreet.z,hwStreet.w);
+  float tunWash=(.58+.42*exp2(-.12*tunRow*tunRow))*tunMask*max(hwStreet.z,hwStreet.w);
   float bayRow=mod(sMod-540.+4.,8.)-4.;
   float bayPulse=.48+.32*exp2(-.22*bayRow*bayRow);
   vec3 sodiumCol=vec3(1.,.65,.32);
-  vec3 tunnelCol=vec3(.52,.80,1.);
+  vec3 tunnelCol=vec3(.50,.78,1.);
+  vec3 portalCol=vec3(1.,.86,.64);
+  vec3 soffitCol=vec3(1.,.88,.70);
   vec3 bayGlow=mix(vec3(.26,.82,1.),vec3(.56,.46,1.),clamp((hwPos.x-ahead*hwStreet.y)/9.6+.5,0.,1.));
   vec3 sodium=mix(sodiumCol,tunnelCol,tunMask);
   float row=abs(row0)<abs(row1)?row0:row1;
-  float wash=outdoorWash+tunWash+bayMask*bayPulse*hwStreet.z*.38;
-  vec3 streetWash=sodiumCol*outdoorWash+tunnelCol*tunWash+bayGlow*bayMask*bayPulse*hwStreet.z*.38;
+  float wash=outdoorWash+tunWash+portalBridge*.42+viaMask*.26*hwStreet.z+bayMask*bayPulse*hwStreet.z*.38;
+  vec3 streetWash=sodiumCol*outdoorWash+tunnelCol*tunWash+portalCol*portalBridge*.42+soffitCol*viaMask*.26*hwStreet.z+bayGlow*bayMask*bayPulse*hwStreet.z*.38;
 `;
 const effects={
   asphalt:`
@@ -156,7 +169,11 @@ const effects={
     float crackShade=mix(1.,tarMask,nearDetail*.72);
     float patchRough=.56+.62*surface.g;
     float tooth=.46+.54*surface.r+.38*grit;
-    float water=hwBeam.w*smoothstep(.16,.80,surface.b+.22*wear);
+    float baseWater=hwBeam.w*smoothstep(.16,.80,surface.b+.22*wear);
+    float viaWet=mix(1.,.58,viaMask);
+    // Damp tire tracks persist deeper inside the tunnel while outer margins dry out.
+    float tunWetTrack=mix(tunDryFactor,max(tunDryFactor,.42),wear);
+    float water=baseWater*viaWet*mix(1.,tunWetTrack,tunMask);
     // Tire tracks darken slightly from rubber and polish down macro roughness.
     float aggregate=tooth*patchRough*(1.-.24*wear-.10*oilBand)*crackShade*(1.-.42*seamMask);
     // Subtle glossy tar sheen along bitumen seams and polished tire tracks.
@@ -166,10 +183,10 @@ const effects={
     outgoingLight*=aggregate*(1.-.42*water);
     // Headlight pool on wet & dry mineral grain.
     outgoingLight+=xenon*lux*(.102+.076*grit)*aggregate;
-    // Physical dual-pole street wash locked to actual pole longitudinal positions.
+    // Physical dual-pole street wash + tunnel portal bridge + viaduct soffit bounce.
     outgoingLight+=streetWash*.040*aggregate;
-    // Heterogeneous grazing sky sheen: sharper/brighter inside tire tracks & patches.
-    float skySheen=(.04+.24*water+.07*polish*(1.-.45*surface.g))*grazing*tooth*(1.-.55*tunMask);
+    // Heterogeneous grazing sky sheen attenuated smoothly under tunnels and viaduct decks.
+    float skySheen=(.04+.24*water+.07*polish*(1.-.45*surface.g))*grazing*tooth*(1.-.88*skyShelter);
     outgoingLight+=hwSky*skySheen;
     // Elongated wet specular reflections anchored to actual lamp heads (+/-4.4, 6.78).
     if(water>.01 && hwStreet.z>.02){

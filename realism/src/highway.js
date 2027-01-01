@@ -341,7 +341,7 @@ export class Highway {
     this.city(this,s);
     this.district(s);
     this.crossings(this,s,this.clock);
-    this.updateTunnel();
+    this.updateTunnel(s);
     this.updateWalls();
     this.updateBay(s,this.clock);
 

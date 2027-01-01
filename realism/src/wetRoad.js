@@ -60,7 +60,13 @@ export class WetRoad{
     const edgeFade=1-THREE.MathUtils.smoothstep(abs,4.25,5.28);
     if(edgeFade<=0.01)return;
     const surface=this.road.scroll-pz;
-    if(city&&(tunnelAt(surface)>=0||bayOffset(surface)>=0))return;
+    const sMod=((surface%1008)+1008)%1008;
+    const inTunnel=THREE.MathUtils.smoothstep(sMod,210,224)*(1-THREE.MathUtils.smoothstep(sMod,376,390));
+    const viaDist=Math.abs(((sMod-168+168)%336+336)%336-168);
+    const inViaduct=(1-THREE.MathUtils.smoothstep(viaDist,3.2,9.5))*(1-inTunnel);
+    const cityFade=city?(1-inTunnel)*(1-inViaduct*.65)*(bayOffset(surface)>=0?0:1):1;
+    if(cityFade<=0.01)return;
+    const tunnelAtten=city?1:1-.52*inTunnel;
     const pose=this.pose,mesh=this.mesh;
     const angle=Math.atan2(dx,dz);
     const cross=Math.abs(Math.sin(angle)+this.road.slopeAt(-pz)*Math.cos(angle));
@@ -70,7 +76,7 @@ export class WetRoad{
     pose.scale.set(Math.min(width,room*2.7),1,Math.min(length,2*room/(.07+cross),-dz*.88));
     pose.updateMatrix();
     mesh.setMatrixAt(mesh.count,pose.matrix);
-    mesh.setColorAt(mesh.count++,this.tint.copy(color).multiplyScalar(power*scale*edgeFade));
+    mesh.setColorAt(mesh.count++,this.tint.copy(color).multiplyScalar(power*scale*edgeFade*cityFade*tunnelAtten));
   }
   car(group,kind){
     if(!group.visible||group.position.z>this.eye.z-2.4)return;

@@ -18,7 +18,10 @@ export class Spray {
   update(run,time,player){
     this.reflections.update(run);
     const {rain:outside,night}=run.cockpit.weather.current;
-    const rain=outside*(1-run.cockpit.highway.tunnel);
+    const road=run.cockpit.highway;
+    // Attenuate tire spray smoothly across viaduct shelters and tunnel portals.
+    const shelter=(1-road.tunnel)*(1-.35*(road.cover||0));
+    const rain=outside*shelter;
     const cloud=this.cloud;
     cloud.visible=rain>.14;
     if(!cloud.visible)return;

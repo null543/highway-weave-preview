@@ -159,8 +159,10 @@ export function buildBay(road,land){
     if(!span.visible)return;
     if(previous!==section){rebuild();previous=section}
     phase.value=time*1.65;
-    sea.material.color.copy(s.skyHorizon).lerp(s.sunColor,.3).multiplyScalar(1.35);
-    steel.material.color.setScalar(.78+.22*s.lamp);
-    harbor.material.color.setScalar(.55+.45*s.lamp);
+    // Harmonize bay water, steel and harbor luminance with rainy midnight approaches.
+    const rainDim=1-.18*(s.rain||0)*(s.night||0);
+    sea.material.color.copy(s.skyHorizon).lerp(s.sunColor,.26).multiplyScalar((1.18+.14*(1-s.night))*rainDim);
+    steel.material.color.setScalar((.68+.24*s.lamp)*rainDim);
+    harbor.material.color.setScalar((.48+.42*s.lamp)*rainDim);
   };
 }

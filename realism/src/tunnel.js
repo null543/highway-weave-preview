@@ -104,7 +104,8 @@ export function buildTunnel(road){
     for(let i=0;i<=steps;i++){
       for(const [x,y,v] of profile){
         verts.push(side*x,y,-i*3);
-        uv.push(side*i/8,v);
+        // Flip U per wall so "BAY / 01", EXIT and SOS read left-to-right on both sides.
+        uv.push(-side*i/8,v);
       }
       if(!i)continue;
       const base=verts.length/3-8;
@@ -115,21 +116,53 @@ export function buildTunnel(road){
   geo.setAttribute('position',pos);
   geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   geo.setIndex(indices);
-  const shell=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:lining(),side:THREE.DoubleSide}));
+  const adapt={value:new THREE.Vector4(1,1,0,0)};
+  const shellMat=new THREE.MeshBasicMaterial({map:lining(),side:THREE.DoubleSide});
+  shellMat.onBeforeCompile=shader=>{
+    shader.uniforms.tunAdapt=adapt;
+    shader.vertexShader='varying float tunLocalZ; varying float tunDepth;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      tunLocalZ=-position.z;
+      tunDepth=-mvPosition.z;`);
+    shader.fragmentShader='varying float tunLocalZ; varying float tunDepth; uniform vec4 tunAdapt;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>',`
+        // Smooth portal threshold luminance zones so entry/exit adapt naturally
+        // and the distant tunnel mouth does not glow like a flat sticker.
+        float entryZone=1.-smoothstep(0.,26.,tunLocalZ);
+        float exitZone=smoothstep(144.,168.,tunLocalZ);
+        float threshold=max(entryZone,exitZone);
+        float distDim=1.-.28*smoothstep(55.,240.,tunDepth)*(1.-tunAdapt.z);
+        vec3 warmPortal=vec3(1.06,1.0,0.90);
+        float baseGain=mix(tunAdapt.x,tunAdapt.y,threshold);
+        outgoingLight*=baseGain*distDim;
+        outgoingLight=mix(outgoingLight,outgoingLight*warmPortal,threshold*.42);
+        #include <opaque_fragment>`);
+  };
+  const shell=new THREE.Mesh(geo,shellMat);
   shell.frustumCulled=false;
   group.add(shell);
-  const portal=new THREE.Mesh(new THREE.PlaneGeometry(12.38,1.55),new THREE.MeshBasicMaterial({map:gate()}));
+  const portalMat=new THREE.MeshBasicMaterial({map:gate()});
+  const portal=new THREE.Mesh(new THREE.PlaneGeometry(12.38,1.55),portalMat);
   group.add(portal);
-  const frame=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),6);
+  const frameMat=new THREE.MeshBasicMaterial();
+  const frame=new THREE.InstancedMesh(new THREE.BoxGeometry(),frameMat,6);
   frame.frustumCulled=false;
   group.add(frame);
   const dummy=new THREE.Object3D(),color=new THREE.Color();
   let active=-1;
-  return ()=>{
+  return (s)=>{
     const section=Math.max(0,Math.ceil((road.scroll-ENTRY-LENGTH-30)/PERIOD));
     const distance=ENTRY+section*PERIOD-road.scroll;
     group.visible=distance<420;
     road.tunnel=THREE.MathUtils.smoothstep(-distance,-4,9)*THREE.MathUtils.smoothstep(distance+LENGTH,-4,9);
+    const night=s?.night??1,rain=s?.rain??0,lamp=s?.lamp??1;
+    // Lower tunnel interior luminance slightly during dark midnight rain while
+    // keeping entry/exit threshold zones brighter for smooth eye adaptation.
+    const innerGain=(.74+.18*(1-night)+.08*lamp)*(1-.14*rain*night);
+    const threshGain=(.94+.16*(1-night))*(1-.08*rain*night);
+    adapt.value.set(innerGain,threshGain,road.tunnel,rain);
+    portalMat.color.setScalar(.70+.24*lamp-.12*rain*night);
+    frameMat.color.setScalar(.66+.28*lamp-.10*rain*night);
     if(!group.visible)return;
     group.position.z=-distance;
     // The bend is a function of absolute road distance. Build the tube once
