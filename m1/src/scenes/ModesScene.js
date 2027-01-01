@@ -32,20 +32,38 @@ function checkpointBanner() {
 
 function makeGate(root) {
   const group = new THREE.Group();
-  const pylonMat = new THREE.MeshBasicMaterial({ color: 0x38ebff, transparent: true, opacity: 0.9 });
-  const barMat = new THREE.MeshBasicMaterial({ map: checkpointBanner() });
+  const pylonMat = new THREE.MeshBasicMaterial({ color: 0x38ebff, transparent: true, opacity: 0.94, fog: false });
+  const barMat = new THREE.MeshBasicMaterial({ map: checkpointBanner(), side: THREE.DoubleSide, fog: false });
   const stripMat = new THREE.MeshBasicMaterial({
     color: 0xffcb47,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.82,
     blending: THREE.AdditiveBlending,
-    depthWrite: false
+    depthWrite: false,
+    fog: false
+  });
+  const topLedMat = new THREE.MeshBasicMaterial({ color: 0x38ebff, fog: false });
+  const glowMat = new THREE.MeshBasicMaterial({
+    map: softDiscTexture(),
+    color: 0x38ebff,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false
   });
   for (const side of [-1, 1]) {
     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.32, 6.8, 0.32), pylonMat);
     pylon.position.set(side * 5.3, 3.4, 0);
     group.add(pylon);
+    const pillarGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 7.2), glowMat);
+    pillarGlow.position.set(side * 5.3, 3.6, 0.16);
+    group.add(pillarGlow);
   }
+  const topLed = new THREE.Mesh(new THREE.BoxGeometry(11.1, 0.24, 0.26), topLedMat);
+  topLed.position.set(0, 7.85, 0);
+  group.add(topLed);
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 2.0), barMat);
   banner.position.set(0, 6.7, 0);
   group.add(banner);
@@ -81,23 +99,32 @@ export class TimeAttackScene extends DriveScene {
   get arcade() { return true; }
 
   create() {
-    this.startSpeed = 35;
-    this.maxSpeed = 68;
-    this.accelRate = 0.65;
+    this.startSpeed = 38;
+    this.maxSpeed = 72;
+    this.accelRate = 0.72;
     this.recordKey = 'hw-timeattack-best';
     super.create();
     this.mode = TimeAttackScene;
     this.flow = new WeaveTraffic(Math.random, this.game.density ?? 1);
     this.spawn();
     this.sector = 0;
-    this.sectorLength = 1400;
+    this.sectorStart = 0;
+    this.sectorLength = 750;
     this.nextCheckpoint = this.sectorLength;
-    this.timeLeft = 24;
+    this.timeLeft = 22;
     this.shownWarn = -1;
     this.best = loadBest(this.recordKey);
     this.bestEl.textContent = 'ЧЕКПОИНТЫ · ' + this.best;
     this.hintEl.textContent = 'Долетай до портала до конца таймера · обгоны дают нитро';
     this.gate = makeGate(this.root);
+    this.cpHud = el('div', 'hud-text duel-hud checkpoint-hud');
+    this.cpTitle = el('div', 'duel-title', `ЧЕКПОИНТ #1 · ${this.nextCheckpoint} м · ${this.timeLeft.toFixed(1)} с`);
+    const cpBar = el('div', 'cp-bar');
+    this.cpFill = el('div', 'cp-fill');
+    this.cpFill.style.width = '0%';
+    cpBar.append(this.cpFill);
+    this.cpHud.append(this.cpTitle, cpBar);
+    document.getElementById('hud').append(this.cpHud);
   }
 
   spawnCoins() {}
@@ -114,8 +141,10 @@ export class TimeAttackScene extends DriveScene {
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.meters >= this.nextCheckpoint) {
       this.sector++;
-      const gain = Math.max(14, 19 - Math.floor(this.sector / 2));
+      const gain = Math.max(13, 18 - Math.floor(this.sector / 2));
       this.timeLeft += gain;
+      this.sectorStart = this.nextCheckpoint;
+      this.sectorLength = Math.min(1150, 820 + this.sector * 60);
       this.nextCheckpoint += this.sectorLength;
       const bonus = 250 * this.sector;
       this.bonus += bonus;
@@ -127,7 +156,7 @@ export class TimeAttackScene extends DriveScene {
     }
 
     const d = this.nextCheckpoint - this.meters;
-    const show = d > -8 && d < 320;
+    const show = d > -8 && d < 420;
     this.gate.visible = show;
     if (show) {
       const road = this.cockpit.highway;
@@ -135,7 +164,12 @@ export class TimeAttackScene extends DriveScene {
       this.gate.rotation.y = -Math.atan(road.slopeAt(d));
     }
 
-    this.coinsEl.textContent = `ТАЙМЕР · ${this.timeLeft.toFixed(1)} с · С${this.sector + 1}`;
+    const progress = THREE.MathUtils.clamp((this.meters - this.sectorStart) / Math.max(1, this.sectorLength), 0, 1);
+    if (this.cpFill) this.cpFill.style.width = `${Math.round(progress * 100)}%`;
+    if (this.cpTitle) {
+      this.cpTitle.textContent = `ЧЕКПОИНТ #${this.sector + 1} · ${Math.max(0, Math.round(d))} м · ${this.timeLeft.toFixed(1)} с`;
+    }
+    this.coinsEl.textContent = `ТАЙМЕР · ${this.timeLeft.toFixed(1)} с · ${Math.max(0, Math.round(d))} м`;
     const secLeft = Math.ceil(this.timeLeft);
     if (secLeft <= 5 && secLeft > 0 && secLeft !== this.shownWarn) {
       this.shownWarn = secLeft;
@@ -589,17 +623,39 @@ export class DuelScene extends DriveScene {
   }
 }
 
+function radarBanner() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 80;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1b0d14';
+  g.fillRect(0, 0, 512, 80);
+  g.strokeStyle = '#ff3b47';
+  g.lineWidth = 6;
+  g.strokeRect(3, 3, 506, 74);
+  g.fillStyle = '#ffd166';
+  g.font = 'bold 34px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('ORBIS  •  RADAR', 256, 41);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeRadarGate(root) {
   const group = new THREE.Group();
-  const pylonMat = new THREE.MeshBasicMaterial({ color: 0xff3b47, transparent: true, opacity: 0.92 });
-  const barMat = new THREE.MeshBasicMaterial({ color: 0x161b28 });
-  const podMat = new THREE.MeshBasicMaterial({ color: 0xffab2e });
+  const pylonMat = new THREE.MeshBasicMaterial({ color: 0xff3b47, transparent: true, opacity: 0.94, fog: false });
+  const barMat = new THREE.MeshBasicMaterial({ color: 0x161b28, fog: false });
+  const signMat = new THREE.MeshBasicMaterial({ map: radarBanner(), side: THREE.DoubleSide, fog: false });
+  const podMat = new THREE.MeshBasicMaterial({ color: 0xffab2e, fog: false });
   const stripMat = new THREE.MeshBasicMaterial({
     color: 0xff3b47,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.78,
     blending: THREE.AdditiveBlending,
-    depthWrite: false
+    depthWrite: false,
+    fog: false
   });
   for (const side of [-1, 1]) {
     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.7, 0.28), pylonMat);
@@ -609,6 +665,9 @@ function makeRadarGate(root) {
   const bar = new THREE.Mesh(new THREE.BoxGeometry(10.9, 0.45, 0.35), barMat);
   bar.position.set(0, 6.55, 0);
   group.add(bar);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 1.38), signMat);
+  sign.position.set(0, 7.25, 0.16);
+  group.add(sign);
   for (const x of [-2.4, 2.4]) {
     const pod = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.42, 0.46), podMat);
     pod.position.set(x, 6.15, 0.14);
@@ -640,7 +699,7 @@ export class SpeedTrapScene extends DriveScene {
     this.flow = new WeaveTraffic(Math.random, this.game.density ?? 1);
     this.spawn();
     this.trapIndex = 0;
-    this.trapGap = 1100;
+    this.trapGap = 780;
     this.nextTrap = this.trapGap;
     this.strikes = 0;
     this.peakTrapKmh = 0;
@@ -660,7 +719,7 @@ export class SpeedTrapScene extends DriveScene {
     if (this.state !== 'playing') return;
 
     const d = this.nextTrap - this.meters;
-    const show = d > -8 && d < 320;
+    const show = d > -8 && d < 420;
     this.cameraGate.visible = show;
     if (show) {
       const road = this.cockpit.highway;
