@@ -431,6 +431,9 @@ export class VehicleKit {
         for(const hub of axles)if(hub.position.z<0)hub.rotation.y=-steer;
       };
     }
+    group.seekWheels=distance=>{
+      for(const axle of axles)axle.rotation.x=-distance/axle.position.y;
+    };
     group.rollWheels=distance=>{
       for(const axle of axles)axle.rotation.x-=distance/axle.position.y;
     };

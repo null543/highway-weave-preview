@@ -6,6 +6,7 @@ function vehicle(car,out){
   if(!car||car.active===false)return null;
   out??={};
   out.x=car.lateral;out.d=car.d;out.y=car.group.position.y;
+  out.smashed=!!car.smashed;
   out.roll=car.ride?.roll??car.group.rotation.z;
   out.pitch=car.ride?.pitch;out.steer=car.ride?.steer;
   out.brake=car.group.braking;out.turn=car.group.turn;out.yaw=car.yaw||0;

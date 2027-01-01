@@ -62,6 +62,9 @@ export class SceneManager {
     this.resetTiming();
     this.scene.create();
     this.resize();
+    // Geometry preparation is outside the new run's simulation clock.
+    this.clock.getDelta();
+    this.firstFrame=true;
     return this.scene;
   }
 
@@ -114,7 +117,7 @@ export class SceneManager {
       if(document.hidden)return;
       const scene=this.scene;
       if(!scene)return;
-      if(scene===this.lastScene && (scene.constructor===this.menu || scene.state==='paused' || scene.done || scene.frozen))return;
+      if(scene===this.lastScene && (scene.constructor===this.menu || scene.state==='paused' || scene.state==='result' || scene.done || scene.frozen))return;
       const waiting=scene.state==='waiting';
       const unchanged=scene===this.lastScene;
       this.lastScene=scene;
@@ -124,6 +127,11 @@ export class SceneManager {
       if(waiting&&unchanged&&scene.state==='waiting'&&this.scene===scene)return;
       if(dt>0 && scene===this.scene && typeof this.renderer.setPixelRatio==='function')this.adaptDpr(dt);
       this.renderer.render(this.scene.root,this.camera);
+      if(this.firstFrame){
+        // Exclude synchronous shader compilation and buffer uploads on entry.
+        this.firstFrame=false;
+        this.clock.getDelta();
+      }
     });
   }
 }

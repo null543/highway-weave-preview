@@ -29,6 +29,17 @@ export class ReplayScene extends Scene {
     this.leader=run.leader?.group;
     this.player=run.chase.car;
     this.player.visible=true;
+    // Keep playback effects separate from the final race state.
+    const view=car=>car&&{group:car.group,kind:car.kind};
+    const opponent=view(run.opponent);
+    this.effects={
+      game:run.game,chase:run.chase,traffic:run.traffic.map(view),
+      cockpit:{highway:this.road,weather:run.cockpit.weather,power:{}},
+      leader:view(run.leader),opponent,
+      boss:run.boss&&opponent,patrol:run.patrol&&opponent
+    };
+    this.playerBrake=this.player.getObjectByName('brake');
+    this.rivalBrake=(this.leader||run.boss?.group)?.getObjectByName('brake');
     this.tail=run.chase.tail;
     const hit=this.frames.find(f=>f.t===this.impact);
     // Pick the open side of the road once. Crossing the centre line should
@@ -69,7 +80,6 @@ export class ReplayScene extends Scene {
     this.photoMode=false;
     this.time=this.startTime;
     this.index=0;
-    this.lastScroll=this.frames[0].scroll;
     this.trackX=this.frames[0].px;
     this.yaw=0;
     this.run.cockpit.sky.redrawTimer=0;
@@ -155,8 +165,10 @@ export class ReplayScene extends Scene {
     const speed=lerp(a.speed,b.speed,t);
     const px=lerp(a.px,b.px,t);
     const scroll=lerp(a.scroll,b.scroll,t);
-    const travel=scroll-this.lastScroll;
-    this.lastScroll=scroll;
+    const effects=this.effects;
+    effects.playerVX=lerp(a.vx,b.vx,t);
+    effects.boostBlend=lerp(a.boost,b.boost,t);
+    effects.cockpit.power.flash=lerp(a.flash,b.flash,t);
     const age=this.time-this.impact;
     const {weather,ambient,sunLight,sky,beam,beamMat}=this.run.cockpit;
     weather.playback(a.sky,b.sky,t);
@@ -169,39 +181,41 @@ export class ReplayScene extends Scene {
 
     const impulse=age>0?Math.exp(-age*8)*Math.sin(22*age):0;
     this.yaw=lerp(a.yaw,b.yaw,t);
-    this.run.chase.exhaustLight(lerp(a.boost,b.boost,t),lerp(a.flash,b.flash,t),this.time);
+    this.run.chase.exhaustLight(effects.boostBlend,effects.cockpit.power.flash,this.time);
     this.player.position.set(this.road.xAt(0)+px,.04*Math.abs(impulse),0);
     this.player.rotation.set(0,-Math.atan(this.road.slopeAt(0))-this.yaw,0);
     this.player.suspend(lerp(a.roll,b.roll,t)+.024*impulse*this.side,
       lerp(a.pitch,b.pitch,t)-.045*impulse,lerp(a.steer,b.steer,t));
-    this.player.rollWheels(travel);
-    this.player.getObjectByName('brake').visible=age>=0;
+    this.player.seekWheels(scroll);
+    this.playerBrake.visible=age>=0;
     this.tail.opacity=age>=0?.96:.44+.19*weather.current.wet;
 
-    this.run.traffic.forEach((car,i)=>this.pose(car.group,a.cars[i],b.cars[i],t,travel,step));
+    for(let i=0;i<effects.traffic.length;i++){
+      this.pose(effects.traffic[i],a.cars[i],b.cars[i],t,scroll);
+    }
     if(this.leader){
-      this.pose(this.leader,a.leader,b.leader,t,travel,step);
-      this.leader.getObjectByName('brake').visible=a.leader.brake;
+      this.pose(effects.leader,a.leader,b.leader,t,scroll);
+      this.rivalBrake.visible=a.leader.brake;
       this.run.leader.glow.opacity=lerp(a.leader.glow,b.leader.glow,t);
       for(const light of this.run.indicators.left)light.visible=a.leader.signal===-1;
       for(const light of this.run.indicators.right)light.visible=a.leader.signal===1;
     }
     const rival=this.run.opponent;
     if(rival && a.opponent){
-      this.pose(rival.group,a.opponent,b.opponent,t,travel,step);
+      this.pose(effects.opponent,a.opponent,b.opponent,t,scroll);
       if(rival.tailGlow){
         if(this.stage!==a.opponent.stage){
           this.stage=a.opponent.stage;
           this.run.applyBoss(this.stage);
         }
-        rival.group.getObjectByName('brake').visible=a.opponent.brake;
+        this.rivalBrake.visible=a.opponent.brake;
         rival.tailGlow.opacity=a.opponent.brake?.96:.55;
       }
       if(rival.group.lightbar){
-        rival.flashSide=a.opponent.flash;
+        effects.opponent.flashSide=a.opponent.flash;
         const {redGlowMat,blueGlowMat}=rival.group.lightbar;
-        redGlowMat.opacity=rival.flashSide<0?.95:.15;
-        blueGlowMat.opacity=rival.flashSide>0?.95:.15;
+        redGlowMat.opacity=effects.opponent.flashSide<0?.95:.15;
+        blueGlowMat.opacity=effects.opponent.flashSide>0?.95:.15;
       }
     }
     const gate=this.run.gate||this.run.cameraGate;
@@ -214,7 +228,7 @@ export class ReplayScene extends Scene {
     this.props(this.run.coins,a.coins,b.coins,t);
     this.props(this.run.pads,a.pads,b.pads,t);
     this.cameraShot(px,age,step,impulse);
-    this.run.spray.update(this.run,this.time,this.player);
+    this.run.spray.update(effects,this.time,this.player);
     sky.rain.position.z=this.game.camera.position.z;
     sky.update(step,speed,weather,this.game.camera,this.road.tunnel);
     this.drawSparks(age,px);
@@ -229,7 +243,8 @@ export class ReplayScene extends Scene {
     if(!this.frozen&&this.time>=this.endTime-1e-6)this.finish();
   }
 
-  pose(group,a,b,t,travel,step){
+  pose(car,a,b,t,scroll){
+    const group=car.group;
     group.visible=!!a;
     if(!a)return;
     group.signal?.(a.turn||0);
@@ -238,12 +253,12 @@ export class ReplayScene extends Scene {
     if(!b || Math.abs(b.d-a.d)>20)b=a;
     const d=lerp(a.d,b.d,t);
     group.position.set(this.road.xAt(d)+lerp(a.x,b.x,t),lerp(a.y,b.y,t),-d);
-    group.rotation.set(0,-Math.atan(this.road.slopeAt(d))-lerp(a.yaw,b.yaw,t),group.suspend?0:lerp(a.roll,b.roll,t));
+    car.yaw=lerp(a.yaw,b.yaw,t);
+    car.smashed=a.smashed;
+    group.rotation.set(0,-Math.atan(this.road.slopeAt(d))-car.yaw,group.suspend?0:lerp(a.roll,b.roll,t));
     if(group.suspend)group.suspend(lerp(a.roll,b.roll,t),lerp(a.pitch,b.pitch,t),lerp(a.steer,b.steer,t));
-    if(d<32){
-      const seconds=(this.frames[this.index+1]?.t-this.frames[this.index].t)||1;
-      group.rollWheels(travel+step*(b.d-a.d)/seconds);
-    }
+    // Absolute position keeps wheel rotation stable on rewind and frame skips.
+    if(d<42)group.seekWheels(scroll+d);
   }
 
   props(pool,first,last,t){

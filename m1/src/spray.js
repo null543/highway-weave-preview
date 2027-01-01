@@ -26,6 +26,7 @@ export class Spray {
     cloud.material.color.setScalar(1-.42*night);
     cloud.count=0;
     for(const c of run.traffic){
+      if(c.smashed||!c.group.visible)continue;
       const slip=Math.min(1,Math.abs(c.yaw||0)*6);
       this.trail(c.group,c.kind,time,slip,Math.sign(c.yaw||0));
     }
@@ -44,6 +45,7 @@ export class Spray {
   trail(group,kind,t,slip=0,dir=0){
     if(!group.visible||group.position.z>2||group.position.z< -58)return;
     const model=this.pose,cloud=this.cloud;
+    if(cloud.count+12>cloud.instanceMatrix.count)return;
     const rear=kind==='truck'?3.96:kind==='van'?2.27:2.1;
     const angle=group.rotation.y,cos=Math.cos(angle),sin=Math.sin(angle);
     const boost=1+.28*slip;
