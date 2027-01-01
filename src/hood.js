@@ -43,12 +43,27 @@ export function createHood(){
       strip(.488,.068,.124,v,v+.025,.004,.079);
     }
   }
+  // Curved dark cowl skirt sealing the underside of the hood rear edge to the scuttle tray.
+  const skirtBase=positions.length/3;
+  const segs=96;
+  for(let i=0;i<=segs;i++){
+    const u=-1+2*i/segs;
+    const [x,y,z]=surface(u,0,0);
+    positions.push(x,y-.001,z);
+    colors.push(.02,.022,.03);
+    positions.push(x,.82,z+.03);
+    colors.push(.015,.017,.024);
+  }
+  for(let i=0;i<segs;i++){
+    const k=skirtBase+i*2;
+    indices.push(k,k+1,k+2,k+1,k+3,k+2);
+  }
   geometry.addGroup(start,indices.length-start,1);
   geometry.setIndex(indices);
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
   geometry.computeVertexNormals();
   const paint=new THREE.MeshPhysicalMaterial({roughness:.27,metalness:.44,clearcoat:.65,clearcoatRoughness:.18});
-  const trim=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.54});
+  const trim=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.54,side:THREE.DoubleSide});
   return new THREE.Mesh(geometry,[paint,trim]);
 }

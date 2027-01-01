@@ -188,17 +188,20 @@ export function createInterior() {
   part(box(1.7, 0.1, 0.2), mats.roof, 0, 1.56, -0.46);
   part(box(1.7, 0.07, 1.9), mats.roof, 0, 1.6, 0.35);
 
-  // Door cards, sills, armrests and satin alloy handles along both sides.
+  // Door cards, sills, armrests and satin alloy handles extended forward to meet the firewall.
   for (const side of [-1, 1]) {
-    part(box(0.05, 0.5, 1.7), mats.dash, side * 0.87, 0.72, 0.25);
-    part(box(0.08, 0.05, 1.7), mats.trim, side * 0.85, 0.99, 0.25);
+    part(box(0.06, 0.56, 2.0), mats.dash, side * 0.87, 0.72, 0.10);
+    part(box(0.09, 0.055, 2.0), mats.trim, side * 0.85, 0.985, 0.10);
+    part(box(0.16, 0.34, 0.30), mats.dash, side * 0.82, 0.86, -0.76);
     part(box(0.08, 0.065, 0.95), mats.wheel, side * 0.825, 0.78, -0.05);
     part(box(0.022, 0.024, 0.13), alloy, side * 0.835, 0.915, -0.26);
   }
 
   const hood=createHood();
   group.add(hood);
-  part(box(1.72,.07,.14),mats.dash,0,.93,-.86);
+  // Full-width cowl scuttle tray and lower firewall bulkhead sealing the hood-to-cabin seam.
+  part(box(1.92,.12,.22),mats.wiper,0,.902,-.88);
+  part(box(1.92,.44,.18),mats.dash,0,.70,-.84);
 
   function wiper(x){
     const mount=new THREE.Group(),arm=new THREE.Group();
