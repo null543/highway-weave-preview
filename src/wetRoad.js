@@ -31,11 +31,12 @@ const red=new THREE.Color(0xff2634),amber=new THREE.Color(0xffab29);
 const cool=new THREE.Color(0x74eaff),gold=new THREE.Color(0xffbf7c);
 const nitroBlue=new THREE.Color(0x45c8ff),backfire=new THREE.Color(0xff8430);
 const bayCyan=new THREE.Color(0x4ce4ff),bayViolet=new THREE.Color(0x9588ff);
+const headWarm=new THREE.Color(0xfff0d4);
 export class WetRoad{
   constructor(root){
     const material=new THREE.MeshBasicMaterial({map:glintTexture(),transparent:true,
       depthWrite:false,blending:THREE.AdditiveBlending,fog:false});
-    this.mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),material,144);
+    this.mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),material,192);
     this.mesh.name='wet-reflections';
     this.mesh.frustumCulled=false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -74,6 +75,11 @@ export class WetRoad{
     const rear=truck?3.98:kind==='van'?2.29:coupe?2.135:2.08;
     const width=truck?.84:coupe?.58:.65;
     const cos=Math.cos(group.rotation.y),sin=Math.sin(group.rotation.y);
+    // Project subtle warm headlight pool ahead of traffic before tail lights so rival brake order stays intact.
+    if(!coupe&&group.position.z<this.eye.z-12&&group.position.z>this.eye.z-95){
+      const front=truck?4.1:kind==='van'?2.35:2.15;
+      this.project(group.position.x-sin*front,.68,group.position.z-cos*front,headWarm,truck?1.45:1.15,7.5,.42);
+    }
     const brake=coupe?group.getObjectByName('brake').visible:group.braking;
     for(const side of [-1,1]){
       const x=group.position.x+sin*rear+side*width*cos;

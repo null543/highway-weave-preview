@@ -164,3 +164,30 @@ export function boostPadTexture() {
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
+
+/// Asymmetric dual-beam xenon/LED headlight pattern projected onto the road.
+export function headlightBeamTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const g = canvas.getContext('2d');
+  // Soft wide spread covering the lane ahead.
+  const wide = g.createRadialGradient(64, 240, 8, 64, 150, 150);
+  wide.addColorStop(0, 'rgba(240, 247, 255, 0.55)');
+  wide.addColorStop(0.5, 'rgba(215, 232, 255, 0.2)');
+  wide.addColorStop(1, 'rgba(180, 210, 255, 0)');
+  g.fillStyle = wide;
+  g.fillRect(0, 0, 128, 256);
+  // Crisp twin beam cores with subtle left-hand kick-up (Japanese left-side traffic style).
+  for (const [cx, reach] of [[40, 225], [88, 195]]) {
+    const beam = g.createRadialGradient(cx, 250, 4, cx, 250 - reach * 0.42, reach * 0.58);
+    beam.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    beam.addColorStop(0.28, 'rgba(232, 244, 255, 0.5)');
+    beam.addColorStop(1, 'rgba(200, 228, 255, 0)');
+    g.fillStyle = beam;
+    g.fillRect(0, 0, 128, 256);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}

@@ -41,7 +41,32 @@ function lining(){
   g.fillStyle='#090f23';g.fillRect(219,466,586,144);
   g.fillStyle='#6be4ff';g.font='800 79px sans-serif';g.textAlign='center';
   g.fillText('BAY  /  01',512,566);
+  // Subtle dark jet-fan ventilation housings in the upper soffit band.
+  for(const fx of [180,512,844]){
+    g.fillStyle='#080c18';g.fillRect(fx-48,78,96,54);
+    g.strokeStyle='#394860';g.lineWidth=3;g.strokeRect(fx-48,78,96,54);
+    g.fillStyle='#192438';g.fillRect(fx-34,88,68,34);
+  }
+  // Glowing green emergency exit sign (非常口 / EXIT).
+  g.fillStyle='#071b16';g.fillRect(80,485,105,60);
+  strip(84,489,97,52,'#19d67f',10);
+  g.fillStyle='#072619';g.font='bold 18px sans-serif';
+  g.fillText('非常口',144,513);
+  g.font='bold 14px sans-serif';
+  g.fillText('EXIT',144,533);
+  g.beginPath();g.arc(98,505,5,0,Math.PI*2);g.fill();
+  g.fillRect(94,511,8,18);
+  // Amber emergency telephone alcove (SOS).
+  g.fillStyle='#1b1309';g.fillRect(840,485,95,60);
+  g.strokeStyle='#ffaa32';g.lineWidth=4;g.strokeRect(844,489,87,52);
+  g.fillStyle='#ffcb6e';g.font='bold 24px sans-serif';
+  g.fillText('SOS',887,524);
   for(let x=0;x<1024;x+=128)strip(x+19,786,68,16,'#f9b555',12);
+  // Lower curb tire/soot darkening gradient.
+  const soot=g.createLinearGradient(0,948,0,1024);
+  soot.addColorStop(0,'rgba(5,7,14,0)');
+  soot.addColorStop(1,'rgba(4,6,12,0.72)');
+  g.fillStyle=soot;g.fillRect(0,948,1024,76);
   const texture=new THREE.CanvasTexture(c);
   texture.wrapS=THREE.RepeatWrapping;
   texture.colorSpace=THREE.SRGBColorSpace;
@@ -56,9 +81,9 @@ function gate(){
   g.fillStyle='#11182c';g.fillRect(0,0,1024,128);
   g.fillStyle='#4fd8ff';g.fillRect(0,3,1024,5);
   g.fillStyle='#ffcb74';g.fillRect(0,120,1024,5);
-  g.textAlign='center';g.fillStyle='white';g.font='bold 54px sans-serif';
-  g.fillText('BAY TUNNEL',512,60);
-  g.fillStyle='#8de4ff';g.font='bold 31px sans-serif';g.fillText('湾岸   /   168 m',512,101);
+  g.textAlign='center';g.fillStyle='white';g.font='bold 48px sans-serif';
+  g.fillText('東京湾トンネル  •  BAY TUNNEL',512,59);
+  g.fillStyle='#8de4ff';g.font='bold 28px sans-serif';g.fillText('首都高 湾岸線  /  168 m',512,100);
   for(const x of [110,220,804,914]){
     g.strokeStyle='#6effc0';g.lineWidth=12;
     g.beginPath();g.moveTo(x,29);g.lineTo(x,93);g.moveTo(x-29,66);g.lineTo(x,96);g.lineTo(x+29,66);g.stroke();

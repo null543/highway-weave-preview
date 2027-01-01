@@ -5,7 +5,7 @@ import {Scene} from '../scene.js';
 import {VehicleKit} from '../cars.js';
 import {clearHUD} from '../hud.js';
 import {el} from '../ui.js';
-import {paints,calipers,cabins,profile,save,applyPaint,applyCaliper,rankFor,unlockCount} from '../profile.js';
+import {paints,rims,calipers,cabins,profile,save,applyPaint,applyRim,applyCaliper,rankFor,challenges,unlockCount} from '../profile.js';
 import {softDiscTexture} from '../textures.js';
 
 export class GarageScene extends Scene {
@@ -43,7 +43,12 @@ export class GarageScene extends Scene {
     const title=el('div','garage-title','ГАРАЖ');
     const p0=profile();
     const stats=el('div','garage-stats',`${rankFor(p0)} · ${(p0.meters/1000).toFixed(1)} км · ${p0.topSpeed} км/ч · ${p0.totalPasses} обг.`);
+    const goals=challenges(p0);
+    const nextGoal=goals.find(g=>g.cur<g.goal);
+    const goalEl=el('div','garage-goal'+(nextGoal?'':' done'),
+      nextGoal?`Цель: ${nextGoal.title} · ${nextGoal.unit==='км'?nextGoal.cur.toFixed(1):Math.round(nextGoal.cur)} / ${nextGoal.goal} ${nextGoal.unit}`:'Все 4 вызова Shutoko пройдены!');
     applyPaint(car,p0.paint);
+    applyRim(car,p0.rim);
     applyCaliper(car,p0.caliper);
     const panel=el('section','garage');
     const tabs=el('div','garage-tabs');
@@ -53,7 +58,7 @@ export class GarageScene extends Scene {
     const rev=this.rev=el('button','rev','Держи газ');
     const sound=soundButton();
     sound.classList.add('garage-sound');
-    document.getElementById('hud').append(back,title,stats,panel,rev,sound);
+    document.getElementById('hud').append(back,title,stats,goalEl,panel,rev,sound);
     this.rpm=900;
     this.releaseAge=1;
     this.flame=new THREE.MeshBasicMaterial({map:softDiscTexture(),color:0xff9a42,
@@ -87,6 +92,7 @@ export class GarageScene extends Scene {
     window.addEventListener('blur',this.release);
     const categories=[
       {key:'paint',title:'Кузов',items:paints,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyPaint(car,i)},
+      {key:'rim',title:'Диски',items:rims,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyRim(car,i)},
       {key:'caliper',title:'Суппорты',items:calipers,unit:'обг.',metric:p=>p.totalPasses,scale:1,apply:(i)=>applyCaliper(car,i)},
       {key:'cabin',title:'Салон',items:cabins,unit:'км',metric:p=>p.meters,scale:1000,apply:()=>{}}
     ];
@@ -120,6 +126,7 @@ export class GarageScene extends Scene {
       tabButtons.forEach((b,i)=>b.setAttribute('aria-pressed',categories[i]===cat));
       const p=profile();
       applyPaint(car,p.paint);
+      applyRim(car,p.rim);
       applyCaliper(car,p.caliper);
       row.replaceChildren();
       const val=cat.metric(p);

@@ -12,7 +12,7 @@ import { Weather } from './weather.js';
 import { Sky } from './sky.js';
 import { Highway } from './highway.js';
 import { createInterior } from './interior.js';
-import { softDiscTexture } from './textures.js';
+import { headlightBeamTexture } from './textures.js';
 
 export class Cockpit {
   constructor(root, { weatherIndex = 0, holdWeather = true, seed } = {}) {
@@ -38,16 +38,16 @@ export class Cockpit {
     this.cabin = this.interior.group;
     root.add(this.cabin);
 
-    // A pool of headlight on the tarmac ahead, for the dark and the fog.
+    // Asymmetric dual-beam xenon headlights projected onto the road ahead.
     this.beamMat = new THREE.MeshBasicMaterial({
-      map: softDiscTexture(),
-      color: 0xfff0cf,
+      map: headlightBeamTexture(),
+      color: 0xf4f7ff,
       transparent: true,
       opacity: 0.15,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    this.beam = new THREE.Mesh(new THREE.PlaneGeometry(10, 28), this.beamMat);
+    this.beam = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 32), this.beamMat);
     this.beam.rotation.x = -Math.PI / 2;
     root.add(this.beam);
 
@@ -139,13 +139,14 @@ export class Cockpit {
       this.glass.previous=sweep;
     }
 
-    // Headlight pool, laid on the road a little way ahead so it follows the bend.
-    const ahead = 13;
+    // Headlight pool, laid on the road ahead so it follows the bend and steering.
+    const ahead = 15.5;
     const s = this.weather.current;
-    this.beam.position.set(this.highway.xAt(ahead) + xRel * 0.8, 0.06, -ahead);
+    this.beam.position.set(this.highway.xAt(ahead) + xRel * 0.85 + lean * 0.45, 0.06, -ahead);
+    this.beam.rotation.z = -Math.atan(this.highway.slopeAt(ahead));
     this.beamMat.opacity = Math.min(
-      0.6,
-      0.08 + this.highway.tunnel*.38 + s.night * 0.42 + (1 - Math.min(1, s.fogFar / 320)) * 0.3
+      0.68,
+      0.08 + this.highway.tunnel*.38 + s.night * 0.42 + (1 - Math.min(1, s.fogFar / 320)) * 0.3 + boost * 0.08
     );
 
     if(this.cabin.visible){

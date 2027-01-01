@@ -197,6 +197,7 @@ export class Sky {
       const my = HORIZON_Y - 150;
       const moonGlow = g.createRadialGradient(mx, my, 4, mx, my, 74);
       moonGlow.addColorStop(0, `rgba(210, 228, 255, ${0.35 * s.moon})`);
+      moonGlow.addColorStop(0.55, `rgba(140, 178, 240, ${0.14 * s.moon})`);
       moonGlow.addColorStop(1, 'rgba(210, 228, 255, 0)');
       g.fillStyle = moonGlow;
       g.fillRect(mx - 84, my - 84, 168, 168);
@@ -206,16 +207,48 @@ export class Sky {
       g.beginPath();
       g.arc(mx, my, 17, 0, Math.PI * 2);
       g.fill();
+      g.fillStyle = 'rgba(160, 178, 210, 0.28)';
+      for (const [dx, dy, r] of [[-5, -4, 4.2], [4.5, 2.5, 3.6], [-2, 6, 2.8]]) {
+        g.beginPath();
+        g.arc(mx + dx, my + dy, r, 0, Math.PI * 2);
+        g.fill();
+      }
       g.globalAlpha = 1;
     }
 
-    this.drawRidge(g, this.ridgeFar, 94, `#${s.mountainA.getHexString()}`, hor);
-    this.drawRidge(g, this.ridgeNear, 52, `#${s.mountainB.getHexString()}`, hor);
+    // Tokyo urban light-pollution dome above the horizon at dusk/night.
+    if (s.night > 0.12) {
+      const dome = g.createRadialGradient(CANVAS_W * 0.48, HORIZON_Y, 12, CANVAS_W * 0.48, HORIZON_Y, 210);
+      dome.addColorStop(0, `rgba(255, 130, 92, ${0.24 * s.night})`);
+      dome.addColorStop(0.45, `rgba(82, 165, 255, ${0.16 * s.night})`);
+      dome.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = dome;
+      g.fillRect(0, HORIZON_Y - 190, CANVAS_W, 190);
+    }
+
+    this.drawRidge(g, this.ridgeFar, 94, `#${s.mountainA.getHexString()}`, hor, true);
+    this.drawRidge(g, this.ridgeNear, 52, `#${s.mountainB.getHexString()}`, hor, false);
+
+    // Distant Tokyo bay/foothill lights along the base of the horizon at night.
+    if (s.night > 0.25) {
+      let lseed = 8191;
+      const lrnd = () => ((lseed = Math.imul(lseed, 1664525) + 1013904223 >>> 0) / 4294967296);
+      const colors = ['#ffd58a', '#8ae8ff', '#ff5068'];
+      g.globalAlpha = Math.min(1, s.night * 0.85);
+      for (let i = 0; i < 95; i++) {
+        const lx = lrnd() * CANVAS_W;
+        const ly = HORIZON_Y - 1 - lrnd() * 7;
+        const roll = lrnd();
+        g.fillStyle = roll < 0.62 ? colors[0] : roll < 0.88 ? colors[1] : colors[2];
+        g.fillRect(lx, ly, 1.4, 1.4);
+      }
+      g.globalAlpha = 1;
+    }
 
     this.texture.needsUpdate = true;
   }
 
-  drawRidge(g, points, maxHeight, colorHex, horizonHex) {
+  drawRidge(g, points, maxHeight, colorHex, horizonHex, fuji = false) {
     const n = points.length - 1;
     g.beginPath();
     g.moveTo(0, HORIZON_Y);
@@ -223,8 +256,12 @@ export class Sky {
       const t = i / n;
       const x = t * CANVAS_W;
       // Tapered to nothing at both edges so the ridge never ends in a wall.
-      const y = HORIZON_Y - points[i] * Math.sin(t * Math.PI) * maxHeight;
-      g.lineTo(x, y);
+      let h = points[i] * Math.sin(t * Math.PI) * maxHeight;
+      if (fuji) {
+        const dt = (t - 0.34) / 0.14;
+        h = Math.max(h, Math.exp(-dt * dt * 1.6) * maxHeight * 1.06);
+      }
+      g.lineTo(x, HORIZON_Y - h);
     }
     g.lineTo(CANVAS_W, HORIZON_Y);
     g.closePath();

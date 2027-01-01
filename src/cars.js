@@ -348,6 +348,7 @@ export class VehicleKit {
         caliper.material=caliper.material.clone();
         caliper.material.color.setHex(0xd8202c);
       }
+      for(const hub of axles)hub.material=hub.material.clone();
       group.suspend=(roll,pitch,steer)=>{
         shell.rotation.set(pitch,0,roll);
         // Roll centre sits just above the wheel hubs.

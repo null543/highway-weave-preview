@@ -4,6 +4,7 @@ import {clearHUD,addButton} from '../hud.js';
 import {el,pillButton} from '../ui.js';
 import {Keys} from '../keys.js';
 import {motor,impactSound} from '../sound.js';
+import {softDiscTexture} from '../textures.js';
 
 const {clamp,lerp,smoothstep}=THREE.MathUtils;
 
@@ -196,25 +197,40 @@ export class ReplayScene extends Scene {
 
   makeSparks(){
     const geo=new THREE.BufferGeometry();
-    this.points=new THREE.BufferAttribute(new Float32Array(36*6),3);
+    this.points=new THREE.BufferAttribute(new Float32Array(60*6),3);
     geo.setAttribute('position',this.points);
     this.sparks=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({
       color:0xffc364,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
     this.sparks.frustumCulled=false;
-    this.root.add(this.sparks);
+    this.flash=new THREE.Sprite(new THREE.SpriteMaterial({
+      map:softDiscTexture(),color:0xffe4a8,transparent:true,
+      blending:THREE.AdditiveBlending,depthWrite:false,opacity:0
+    }));
+    this.flash.scale.set(2.8,2.8,1);
+    this.flash.visible=false;
+    this.root.add(this.sparks,this.flash);
   }
 
   drawSparks(age,px){
-    this.sparks.visible=!!this.contact && age>=0 && age<.4;
+    this.sparks.visible=!!this.contact && age>=0 && age<.45;
+    this.flash.visible=!!this.contact && age>=0 && age<.16;
     if(!this.sparks.visible)return;
     const d=clamp(this.contact.d,-2.05,2.05);
     this.sparks.position.set(this.road.xAt(d)+lerp(px,this.contact.x,.5),.44,-d);
-    this.sparks.material.opacity=1-smoothstep(age,.08,.4);
-    for(let i=0;i<36;i++){
-      const vx=Math.sin(i*9.2)*7, vy=1+3*Math.abs(Math.cos(i*5));
+    this.sparks.material.opacity=1-smoothstep(age,.1,.45);
+    if(this.flash.visible){
+      this.flash.position.copy(this.sparks.position);
+      this.flash.material.opacity=1-smoothstep(age,0,.16);
+      const s=2.2+age*7;
+      this.flash.scale.set(s,s,1);
+    }
+    for(let i=0;i<60;i++){
+      const vx=Math.sin(i*9.2)*(6+(i%4)), vy=1.2+3.4*Math.abs(Math.cos(i*5.3));
       for(let j=0;j<2;j++){
-        const t=Math.max(0,age-.025*j);
-        this.points.setXYZ(i*2+j,vx*t,vy*t-5*t*t,t*(3+i%9));
+        const t=Math.max(0,age-.022*j);
+        let y=vy*t-5.5*t*t;
+        if(y<0)y=Math.abs(y)*.38;
+        this.points.setXYZ(i*2+j,vx*t,Math.max(-.41,y-.44)+.03,t*(3.5+i%11));
       }
     }
     this.points.needsUpdate=true;
@@ -230,7 +246,7 @@ export class ReplayScene extends Scene {
     card.append(el('div','overlay-title','АВАРИЯ'),
       el('div','overlay-score',String(run.score())),
       el('div','overlay-sub','РЕКОРД · '+run.best),
-      el('div','overlay-sub',this.leader?'ОБГОНОВ БОТА · '+run.passes:'МОНЕТЫ · '+run.coinCount+'   /   СЕРИЯ ×'+run.topCombo),
+      el('div','overlay-sub',this.leader?'ОБГОНОВ БОТА · '+run.passes+'   /   МАКС · '+(run.topSpeed||0)+' км/ч':'МАКС · '+(run.topSpeed||0)+' км/ч   /   СЕРИЯ ×'+(run.topCombo||0)),
       pillButton('rotate-ccw','ЗАНОВО',()=>this.restart()),
       pillButton('play','ПОВТОР',()=>this.play()),
       pillButton('house','В МЕНЮ',()=>this.game.start(this.game.menu)));

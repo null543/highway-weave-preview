@@ -107,7 +107,7 @@ export class DriveScene extends Scene {
     // Turbo: a gauge, glowing boost strips on the tarmac, and the streaks that
     // scream past the glass while it runs.
     this.turbo = this.arcade ? .45 : 0;
-    this.combo=this.topCombo=this.closePasses=this.topSpeed=0;
+    this.combo=this.topCombo=this.closePasses=this.topSpeed=this.rainMeters=this.nightMeters=0;
     this.comboUntil=this.noticeUntil=0;
     this.section=-1;
     this.boostTime = 0;
@@ -303,6 +303,9 @@ export class DriveScene extends Scene {
     this.speed = this.baseSpeed * (1 + (BOOST_SPEED - 1) * this.boostBlend);
     this.topSpeed=Math.max(this.topSpeed||0,Math.round(this.speed*3.6));
     this.meters += this.speed * dt;
+    const weatherNow=this.cockpit.weather.current;
+    if(weatherNow.rain>.3)this.rainMeters+=this.speed*dt;
+    if(weatherNow.night>.7)this.nightMeters+=this.speed*dt;
     this.mileage.track(this.meters);
 
     this.beforeX=this.playerX;
@@ -743,7 +746,7 @@ export class DriveScene extends Scene {
     }
 
     this.mileage.track(this.meters,true);
-    recordRun({topSpeed:this.topSpeed||0,topCombo:this.topCombo||0,closePasses:this.closePasses||0});
+    recordRun({topSpeed:this.topSpeed||0,topCombo:this.topCombo||0,closePasses:this.closePasses||0,rainMeters:this.rainMeters||0,nightMeters:this.nightMeters||0});
     const score = this.score();
     if (score > this.best) {
       this.best = score;
