@@ -53,9 +53,23 @@ export function buildBay(road,land){
   steel.frustumCulled=false;
   steel.name='bridge-steel';
   span.add(steel);
+  // Separate distant harbor cranes & moored vessels so bridge-steel stays rewind-identical.
+  const harbor=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),64);
+  harbor.frustumCulled=false;
+  harbor.name='bay-harbor';
+  span.add(harbor);
   const pose=new THREE.Object3D(),color=new THREE.Color();
   const along=new THREE.Vector3(0,1,0),v=new THREE.Vector3();
-  let count,origin,previous=-1;
+  let count,hcount,origin,previous=-1;
+  function hblock(u,dx,y,w,h,d,tint){
+    if(hcount>=64)return;
+    pose.position.set(x(u)+dx,y,-u);
+    pose.rotation.set(0,0,0);
+    pose.scale.set(w,h,d);
+    pose.updateMatrix();
+    harbor.setMatrixAt(hcount,pose.matrix);
+    harbor.setColorAt(hcount++,color.setHex(tint));
+  }
   function x(u){return road.xAt(origin+u-road.scroll)}
   function write(tint){
     pose.updateMatrix();
@@ -111,6 +125,28 @@ export function buildBay(road,land){
     }
     steel.count=count;
     steel.instanceMatrix.needsUpdate=steel.instanceColor.needsUpdate=true;
+    // Rebuild distant port cranes and moored vessels over the bay water.
+    hcount=0;
+    for(const [u,side,shift] of [[32,-1,68],[86,-1,82],[62,1,70],[126,1,84]]){
+      const cx=side*shift;
+      hblock(u,cx,10,1.4,24,1.4,0xd63932);
+      hblock(u,cx,22,1.6,2.2,1.6,0xf2f4f8);
+      hblock(u,cx-side*8,21.5,18,1.2,1.3,0xe2473b);
+      hblock(u,cx-side*16,23.2,.9,.9,.9,0xffb748);
+      hblock(u,cx,15.5,1.6,2.2,1.6,0xf2f4f8);
+      hblock(u,cx+side*2.2,-1.1,6.5,2.4,9,0x23314a);
+    }
+    for(const [u,side,shift] of [[24,1,52],[98,-1,54],[148,1,58]]){
+      const sx=side*shift;
+      hblock(u,sx,-1.2,4.8,2.1,26,0x1d2638);
+      hblock(u,sx,.4,4.2,1.4,17,side<0?0x8a2c32:0x24557a);
+      hblock(u,sx,2.2,3.4,2.4,3.4,0xe8edf5);
+      hblock(u,sx,3.9,.5,.5,.5,0xffffff);
+      hblock(u,sx-2.3,.6,-11,.55,.55,0xff3a40);
+      hblock(u,sx+2.3,.6,-11,.55,.55,0x2cff88);
+    }
+    harbor.count=hcount;
+    harbor.instanceMatrix.needsUpdate=harbor.instanceColor.needsUpdate=true;
   }
   return (s,time)=>{
     const section=Math.max(0,Math.ceil((road.scroll-BAY_START-BAY_LENGTH-40)/PERIOD));
@@ -125,5 +161,6 @@ export function buildBay(road,land){
     phase.value=time*1.65;
     sea.material.color.copy(s.skyHorizon).lerp(s.sunColor,.3).multiplyScalar(1.35);
     steel.material.color.setScalar(.78+.22*s.lamp);
+    harbor.material.color.setScalar(.55+.45*s.lamp);
   };
 }

@@ -114,7 +114,7 @@ export class Cockpit {
     this.power.update(dt,speed*3.6,boost);
     if(this.cabin.visible){
       if(!this.driveDisplay)this.driveDisplay=fitSportCabin(this.interior,this.highway);
-      this.driveDisplay(dt,speed*3.6,this.time,this.power,boost);
+      this.driveDisplay(dt,speed*3.6,this.time,this.power,boost,!!this.blindLeft);
     }
 
     const rain = this.weather.current.rain*(1-this.highway.tunnel);
@@ -309,11 +309,14 @@ function fitSportCabin({group, wheel}, highway) {
   put(group,box(.16,.024,.11),new THREE.MeshStandardMaterial({color:0x14171f,roughness:.75}),0,1.645,-.35);
   const mapLight=new THREE.MeshBasicMaterial({color:0xffe2b0});
   for(const side of [-1,1])put(group,box(.018,.004,.01),mapLight,side*.045,1.632,-.365);
-  // Subtle exterior left wing mirror visible outside the A-pillar.
+  // Subtle exterior left wing mirror visible outside the A-pillar, with blind-spot LED.
   const housingMat=new THREE.MeshStandardMaterial({color:0x12151c,roughness:.42,metalness:.4});
   put(group,box(.09,.024,.04),housingMat,-.82,1.0,-.78);
   put(group,box(.16,.085,.09),housingMat,-.91,1.02,-.78);
   put(group,new THREE.PlaneGeometry(.13,.068),new THREE.MeshBasicMaterial({color:0x586b88}),-.91,1.02,-.734);
+  const bsmMat=new THREE.MeshBasicMaterial({color:0x2b1d0c});
+  put(group,box(.018,.016,.004),bsmMat,-.855,1.044,-.731);
+  const bsmOff=new THREE.Color(0x2b1d0c),bsmOn=new THREE.Color(0xffaa24);
   // Sequential 7-LED shift-light strip mounted across the top arc of the steering rim.
   const shiftLeds=[];
   const ledOff=new THREE.Color(0x141820);
@@ -413,10 +416,11 @@ function fitSportCabin({group, wheel}, highway) {
     text(Math.round(value),0,12,39); text(label,0,38,15,accent); g.restore();
   }
   let nextDraw=0;
-  return (dt,kmh,time,{gear,previous,shift,rpm},boost)=>{
+  return (dt,kmh,time,{gear,previous,shift,rpm},boost,blindLeft=false)=>{
     const pulse=Math.sin(Math.PI*shift/.32);
     paddles[0].rotation.x=previous>gear?pulse*.32:0;
     paddles[1].rotation.x=previous<gear?pulse*.32:0;
+    bsmMat.color.copy(blindLeft&&Math.floor(time*10)%2===0?bsmOn:bsmOff);
     light.color.copy(ambientBase).lerp(boostTone,Math.min(1,boost)*.6).lerp(shiftTone,pulse*.9);
     const redFlash=(rpm>7250||pulse>.25)&&Math.floor(time*18)%2===0;
     const sweepIdx=Math.floor((time*14)%7);

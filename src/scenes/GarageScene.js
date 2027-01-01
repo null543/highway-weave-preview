@@ -5,7 +5,7 @@ import {Scene} from '../scene.js';
 import {VehicleKit} from '../cars.js';
 import {clearHUD} from '../hud.js';
 import {el} from '../ui.js';
-import {paints,rims,calipers,cabins,profile,save,applyPaint,applyRim,applyCaliper,rankFor,challenges,unlockCount} from '../profile.js';
+import {paints,finishes,rims,calipers,cabins,profile,save,applyPaint,applyFinish,applyRim,applyCaliper,rankFor,challenges,unlockCount} from '../profile.js';
 import {softDiscTexture} from '../textures.js';
 
 export class GarageScene extends Scene {
@@ -48,6 +48,7 @@ export class GarageScene extends Scene {
     const goalEl=el('div','garage-goal'+(nextGoal?'':' done'),
       nextGoal?`Цель: ${nextGoal.title} · ${nextGoal.unit==='км'?nextGoal.cur.toFixed(1):Math.round(nextGoal.cur)} / ${nextGoal.goal} ${nextGoal.unit}`:'Все 4 вызова Shutoko пройдены!');
     applyPaint(car,p0.paint);
+    applyFinish(car,p0.finish);
     applyRim(car,p0.rim);
     applyCaliper(car,p0.caliper);
     const panel=el('section','garage');
@@ -56,9 +57,19 @@ export class GarageScene extends Scene {
     const progress=el('progress');
     panel.append(tabs,name,note,progress,row,choose);
     const rev=this.rev=el('button','rev','Держи газ');
+    const camLabels=['Обзор','Диски','Выхлоп'];
+    this.viewMode=0;
+    const camBtn=el('button','garage-cam','Камера · '+camLabels[0]);
+    camBtn.onclick=()=>{
+      this.viewMode=(this.viewMode+1)%camLabels.length;
+      camBtn.textContent='Камера · '+camLabels[this.viewMode];
+      if(this.viewMode===0){
+        this.resize(this.viewW||390,this.viewH||844);
+      }
+    };
     const sound=soundButton();
     sound.classList.add('garage-sound');
-    document.getElementById('hud').append(back,title,stats,goalEl,panel,rev,sound);
+    document.getElementById('hud').append(back,title,stats,goalEl,panel,rev,camBtn,sound);
     this.rpm=900;
     this.releaseAge=1;
     this.flame=new THREE.MeshBasicMaterial({map:softDiscTexture(),color:0xff9a42,
@@ -92,6 +103,7 @@ export class GarageScene extends Scene {
     window.addEventListener('blur',this.release);
     const categories=[
       {key:'paint',title:'Кузов',items:paints,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyPaint(car,i)},
+      {key:'finish',title:'Лак',items:finishes,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyFinish(car,i)},
       {key:'rim',title:'Диски',items:rims,unit:'км',metric:p=>p.meters,scale:1000,apply:(i)=>applyRim(car,i)},
       {key:'caliper',title:'Суппорты',items:calipers,unit:'обг.',metric:p=>p.totalPasses,scale:1,apply:(i)=>applyCaliper(car,i)},
       {key:'cabin',title:'Салон',items:cabins,unit:'км',metric:p=>p.meters,scale:1000,apply:()=>{}}
@@ -126,6 +138,7 @@ export class GarageScene extends Scene {
       tabButtons.forEach((b,i)=>b.setAttribute('aria-pressed',categories[i]===cat));
       const p=profile();
       applyPaint(car,p.paint);
+      applyFinish(car,p.finish);
       applyRim(car,p.rim);
       applyCaliper(car,p.caliper);
       row.replaceChildren();
@@ -165,6 +178,7 @@ export class GarageScene extends Scene {
     for(const [type,fn] of Object.entries(this.handlers))canvas.addEventListener(type,fn);
   }
   resize(w,h){
+    this.viewW=w;this.viewH=h;
     const c=this.game.camera;
     c.fov=38;
     c.updateProjectionMatrix();
@@ -173,7 +187,15 @@ export class GarageScene extends Scene {
     c.lookAt(0,.65-d*(w>h?.105:.066),0);
   }
   update(dt){
-    if(this.drag==null&&!this.gas)this.car.rotation.y+=dt*.23;
+    if(this.drag==null&&!this.gas&&!this.viewMode)this.car.rotation.y+=dt*.23;
+    if(this.viewMode){
+      const c=this.game.camera;
+      const targetPos=this.viewMode===1?new THREE.Vector3(3.15,.95,1.85):new THREE.Vector3(1.6,.85,5.15);
+      const targetLook=this.viewMode===1?new THREE.Vector3(.3,.38,.95):new THREE.Vector3(0,.42,1.6);
+      const k=-Math.expm1(-6*dt);
+      c.position.lerp(targetPos,k);
+      c.lookAt(targetLook);
+    }
     if(!this.running)return;
     // A soft ignition limiter only cuts when the motor actually reaches it.
     if(!this.gas||this.rpm<7290)this.cut=false;

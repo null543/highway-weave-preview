@@ -246,7 +246,11 @@ export class ReplayScene extends Scene {
     card.append(el('div','overlay-title','АВАРИЯ'),
       el('div','overlay-score',String(run.score())),
       el('div','overlay-sub','РЕКОРД · '+run.best),
-      el('div','overlay-sub',this.leader?'ОБГОНОВ БОТА · '+run.passes+'   /   МАКС · '+(run.topSpeed||0)+' км/ч':'МАКС · '+(run.topSpeed||0)+' км/ч   /   СЕРИЯ ×'+(run.topCombo||0)),
+      el('div','overlay-sub',this.leader?'ОБГОНОВ БОТА · '+run.passes+'   /   МАКС · '+(run.topSpeed||0)+' км/ч':'МАКС · '+(run.topSpeed||0)+' км/ч   /   СЕРИЯ ×'+(run.topCombo||0)));
+    if(run.runUnlocks?.length){
+      card.append(el('div','unlock-banner','ОТКРЫТО: '+run.runUnlocks.slice(0,2).join(' · ')));
+    }
+    card.append(
       pillButton('rotate-ccw','ЗАНОВО',()=>this.restart()),
       pillButton('play','ПОВТОР',()=>this.play()),
       pillButton('house','В МЕНЮ',()=>this.game.start(this.game.menu)));

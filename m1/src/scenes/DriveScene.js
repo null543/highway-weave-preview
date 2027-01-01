@@ -754,7 +754,7 @@ export class DriveScene extends Scene {
     }
 
     this.mileage.track(this.meters,true);
-    recordRun({topSpeed:this.topSpeed||0,topCombo:this.topCombo||0,closePasses:this.closePasses||0,rainMeters:this.rainMeters||0,nightMeters:this.nightMeters||0});
+    this.runUnlocks=recordRun({topSpeed:this.topSpeed||0,topCombo:this.topCombo||0,closePasses:this.closePasses||0,rainMeters:this.rainMeters||0,nightMeters:this.nightMeters||0})||[];
     const score = this.score();
     if (score > this.best) {
       this.best = score;
@@ -872,6 +872,7 @@ export class DriveScene extends Scene {
       const side=warning?(fast.lateral<this.playerX?-1:1):0;
       if(side!==this.warningSide){
         this.warningSide=side;
+        this.cockpit.blindLeft=side<0;
         this.blind.classList.toggle('left',side<0);
         this.blind.classList.toggle('right',side>0);
       }
