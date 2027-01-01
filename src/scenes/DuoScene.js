@@ -1,3 +1,4 @@
+import {radarDot} from '../hud.js';
 import {duoDriver,trafficPose} from '../traffic.js';
 import {touches} from '../weave.js';
 import {Ride} from '../ride.js';
@@ -219,10 +220,8 @@ export class DuoScene extends DriveScene {
       if(this.chain)this.flashCoins();
     }
     this.boostButton.classList.toggle('ready',this.turbo>=.99);
-    this.you.style.left=(50+this.playerX*100/9.6)+'%';
-    this.dot.style.left=(50+rival.lateral*100/9.6)+'%';
-    this.dot.style.top=(50-this.gap*2.7)+'%';
-    this.you.style.top='50%';
+    radarDot(this.you,this.playerX);
+    radarDot(this.dot,rival.lateral,this.gap);
     const m=Math.round(Math.abs(this.gap));
     const cue=age>1?'Проверяем связь…':m<4?'Бок о бок':(this.gap>0?'Друг впереди · ':'Друг сзади · ')+m+' м';
     if(this.cue.textContent!==cue)this.cue.textContent=cue;

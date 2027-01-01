@@ -17,7 +17,8 @@ export class Keys {
     this.pressHandlers = new Map();
 
     this.onKeyDown = (event) => {
-      if (!GAME_KEYS.has(event.code)) return;
+      if(!GAME_KEYS.has(event.code)&&!this.pressHandlers.has(event.code))return;
+      if(event.metaKey||event.ctrlKey||event.altKey)return;
       // Otherwise Space and the arrow keys act on the page as well.
       event.preventDefault();
       if (!event.repeat) {

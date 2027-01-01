@@ -57,7 +57,7 @@ function reflections(night){
 }
 
 // Bake each traffic silhouette once, separating paint, trim and lit lenses.
-function build(kind,env) {
+function bake(kind) {
   const coupe=kind==='coupe', wagon=kind==='wagon';
   const truck = kind === 'truck', van = kind === 'van'||kind==='cargo',sport=kind==='cross';
   const w = truck ? 1.14 : van ? 1 : coupe ? .962 : .93;
@@ -66,7 +66,7 @@ function build(kind,env) {
   const axles=truck?[-3,1.68,2.86]:van?[-1.42,1.43]:[-1.29,1.25];
   const black = 0x141921, steel = 0xa2abb3, glass = 0x263949;
   const batches = new Map();
-  function add(g, color, x=0, y=0, z=0, lit=false) {
+  function add(g, color, x=0, y=0, z=0, lit=false, farFaces) {
     const key = typeof lit==='string' ? lit : lit ? 'lights' :
       color===null ? 'paint' : color===glass ? 'glass' : 'trim';
     if (!batches.has(key)) batches.set(key, {p:[], n:[], c:[], indices:[]});
@@ -77,6 +77,15 @@ function build(kind,env) {
     b.n.push(...g.attributes.normal.array);
     for (let i=0; i<g.attributes.position.count; i++) b.c.push(tint.r,tint.g,tint.b);
     for (const i of g.index.array) b.indices.push(i+offset);
+    // Keep silhouettes and full-size lights. Tiny handles, grille slats
+    // and plate lettering are subpixel once the car is well ahead.
+    if(!coupe&&(key==='paint'||key==='trim')){
+      b.far??=[];
+      const p=g.parameters;
+      if(p?.width && Math.max(p.width,p.height,p.depth)<.20)return;
+      if(g.type==='TorusGeometry'||g.type==='CylinderGeometry')return;
+      for(const i of farFaces??g.index.array)b.far.push(i+offset);
+    }
   }
   const box = (c,x,y,z,a,b,d,lit=false) => add(new THREE.BoxGeometry(a,b,d),c,x,y,z,lit);
   // Horizontal sections: elevation, half-width, nose, tail, corner radius.
@@ -112,7 +121,28 @@ function build(kind,env) {
     g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
     g.setIndex(faces);
     g.computeVertexNormals();
-    add(g,color);
+    let far;
+    if(arches&&!coupe){
+      // The dense arch grid only changes the side profile at wheel level.
+      // Keep every corner and use the exact same normals at both distances.
+      const ring=[];
+      for(let q=0;q<4;q++){
+        const start=q*5+(q>=2?47:0);
+        for(let j=0;j<5;j++)ring.push(start+j);
+        if(q%2)for(let j=6;j<48;j+=6)ring.push(start+4+j);
+      }
+      far=[];
+      for(let base=0;base<last;base+=stride){
+        for(let j=0;j<ring.length;j++){
+          const a=base+ring[j],b=base+ring[(j+1)%ring.length];
+          far.push(a,a+stride,b,b,a+stride,b+stride);
+        }
+      }
+      for(let j=1;j<ring.length-1;j++){
+        far.push(0,ring[j],ring[j+1],last,last+ring[j+1],last+ring[j]);
+      }
+    }
+    add(g,color,0,0,0,false,far);
   }
   if(coupe){
     // Flared haunches, inset fastback glass, a swept roof and a two-post wing.
@@ -289,11 +319,47 @@ function build(kind,env) {
       box(plateFg,x+dx,.546+dy,rear+.078,horizontal?.048:.010,horizontal?.009:.036,.006);
     }
   }
-  const group=new THREE.Group();
+  const surfaces=[];
   for(const [key,b] of batches) {
     const g=new THREE.BufferGeometry();
     for(const [name,data] of [['position',b.p],['normal',b.n],['color',b.c]]) g.setAttribute(name,new THREE.Float32BufferAttribute(data,3));
     g.setIndex(b.indices);
+    let simple=null;
+    if(b.far?.length){
+      simple=new THREE.BufferGeometry();
+      for(const [name,attribute] of Object.entries(g.attributes))simple.setAttribute(name,attribute);
+      simple.setIndex(b.far);
+    }
+    surfaces.push({key,g,simple});
+  }
+  return {surfaces,w,r};
+}
+
+// Only immutable, untextured geometry is retained between races. The
+// renderer can release GPU buffers on disposal and re-upload them on reuse.
+const models=new Map();
+function geometry(kind){
+  if(!models.has(kind))models.set(kind,bake(kind));
+  return models.get(kind);
+}
+
+export function prepareVehicles(){
+  if(!window.requestIdleCallback||!window.cancelIdleCallback)return;
+  const queue=['coupe','sedan','wagon','cross','van','cargo','truck'].filter(k=>!models.has(k));
+  if(!queue.length)return;
+  let task;
+  const next=deadline=>{
+    if(deadline.timeRemaining()>10)geometry(queue.shift());
+    if(queue.length)task=window.requestIdleCallback(next);
+  };
+  task=window.requestIdleCallback(next);
+  return ()=>window.cancelIdleCallback(task);
+}
+
+function build(kind,env){
+  const group=new THREE.Group();
+  const {surfaces,w,r}=geometry(kind);
+  for(const {key,g,simple} of surfaces){
     const shiny=key==='paint'||key==='glass';
     const mat=key==='lights'||key==='brake'||key==='left'||key==='right' ? new THREE.MeshBasicMaterial({vertexColors:true}) :
       key==='caliper' ? new THREE.MeshStandardMaterial({vertexColors:true,color:0xd8202c,roughness:.35,metalness:.35}) :
@@ -311,6 +377,11 @@ function build(kind,env) {
     mesh.name=key;
     mesh.visible=!['brake','left','right'].includes(key);
     group.add(mesh);
+    if(simple){
+      const far=new THREE.Mesh(simple,mat);
+      far.name='far-'+key;
+      group.add(far);
+    }
   }
   return group;
 }
@@ -365,8 +436,15 @@ export class VehicleKit {
     };
     if(kind!=='coupe'){
       const wheelLOD=new THREE.LOD(),detail=new THREE.Group();
+      const distant=new THREE.Group();
+      distant.add(group.getObjectByName('distant'));
       detail.add(group.getObjectByName('wheels'),...axles);
-      const distant=group.getObjectByName('distant');
+      for(const name of ['paint','trim']){
+        const far=group.getObjectByName('far-'+name);
+        if(!far)continue;
+        detail.add(group.getObjectByName(name));
+        distant.add(far);
+      }
       distant.visible=false;
       wheelLOD.addLevel(detail,0);
       wheelLOD.addLevel(distant,38,.12);
@@ -400,6 +478,8 @@ export class VehicleKit {
     }
     const body=group.getObjectByName('paint');
     body.material=body.material.clone();
+    const farPaint=group.getObjectByName('far-paint');
+    if(farPaint)farPaint.material=body.material;
     body.material.color.setHex(palette[kind][id % palette[kind].length]);
     return group;
   }

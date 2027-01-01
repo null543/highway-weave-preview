@@ -18,7 +18,7 @@ import {motor,soundButton,driveSound,effect,unlock} from '../sound.js';
 
 import * as THREE from 'three';
 import { Scene } from '../scene.js';
-import { clearHUD, addButton } from '../hud.js';
+import { clearHUD, addButton, pulse, fillGauge } from '../hud.js';
 import { haptic } from '../haptics.js';
 import { LANES } from '../highway.js';
 import { Cockpit } from '../cockpit.js';
@@ -172,7 +172,6 @@ export class DriveScene extends Scene {
     this.replayDelay = 0;
     this.shownScore = -1;
     this.shownKmh = -1;
-    this.shownTurbo = '';
     this.shownReady = false;
     this.shownBoost = false;
     this.overlay = null;
@@ -200,6 +199,7 @@ export class DriveScene extends Scene {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('lostpointercapture', this.onPointerUp);
 
     if(this.constructor===DriveScene){
       this.flow=new WeaveTraffic(Math.random,this.game.density);
@@ -324,6 +324,10 @@ export class DriveScene extends Scene {
       }
       this.section=section;
     }
+    // Resolve the bend for this frame before positioning any car, token
+    // or pad. Otherwise each rendered position trails its collider by dt.
+    this.cockpit.update(dt,this.speed,this.game.camera,this.playerX,lean,
+      Math.min(1.15,this.speed/MAX_SPEED),this.boostBlend);
     this.updateTraffic(dt);
 
     if (this.state === 'playing') {
@@ -336,14 +340,6 @@ export class DriveScene extends Scene {
       this.updateHud();
     }
 
-    this.cockpit.update(
-      dt,
-      this.speed,
-      this.game.camera,
-      this.playerX,
-      this.state === 'playing' ? lean : 0,
-      Math.min(1.15, this.speed / MAX_SPEED),this.boostBlend
-    );
     if(this.state==='playing'){
       this.updateOpponent?.(dt);
     }
@@ -407,9 +403,7 @@ export class DriveScene extends Scene {
     this.noticeUntil=this.time+.95;
     this.notice.classList.toggle('precision',gold);
     this.notice.textContent=label+(this.combo>1?' ×'+this.combo:'')+'  +'+reward;
-    this.notice.classList.remove('pop');
-    void this.notice.offsetWidth;
-    this.notice.classList.add('pop');
+    pulse(this.notice,'pop');
   }
 
   advanceBaseSpeed(){
@@ -540,6 +534,7 @@ export class DriveScene extends Scene {
       if (car.smashed) {
         car.smashT += dt;
         car.lateral += car.smashDir * dt * 6;
+        car.group.position.x=this.cockpit.highway.xAt(car.d)+car.lateral;
         car.group.position.y = Math.abs(Math.sin(car.smashT * 5)) * 0.5;
         car.group.rotation.z = car.smashDir * car.smashT * 4;
         if (car.smashT > 0.5) this.release(car);
@@ -551,6 +546,7 @@ export class DriveScene extends Scene {
         continue;
       }
 
+      if(this.state!=='playing')continue;
       const dx = Math.abs(car.lateral - this.playerX);
       const along = car.d;
       if (touches((this.beforeX??this.playerX)-previousX,this.playerX-car.lateral,
@@ -568,7 +564,8 @@ export class DriveScene extends Scene {
           continue;
         } else {
           this.crash(car);
-          return;
+          // Keep the remaining cars advancing in the impact frame.
+          continue;
         }
       }
 
@@ -748,7 +745,7 @@ export class DriveScene extends Scene {
     this.turbo = 0;
     this.streakMat.opacity = 0;
     this.streaks.visible = false;
-    this.turboFill.style.width = '0%';
+    fillGauge(this.turboFill,0);
     this.turboBar.classList.remove('boosting');
     this.boostButton.classList.remove('ready');
     if (this.hintEl) {
@@ -778,11 +775,14 @@ export class DriveScene extends Scene {
     this.time+=dt;
     this.speed *= Math.exp(-dt * 2.4);
     if (this.speed < 0.2) this.speed = 0;
+    this.cockpit.update(dt,this.speed,this.game.camera,this.playerX,0,0);
 
     for (const car of this.traffic) {
       if (!car.active) continue;
       car.d += this.separationSpeed(car,car.worldSpeed)*dt;
       this.placeTrafficCar(car);
+      car.group.rotation.y-=car.yaw||0;
+      car.group.rollWheels(car.worldSpeed*dt);
       if (car.d < -8) this.release(car);
     }
 
@@ -790,11 +790,16 @@ export class DriveScene extends Scene {
     if(rival){
       rival.d+=this.separationSpeed(rival,rival.wreckSpeed)*dt;
       this.placeTrafficCar(rival);
+      rival.group.rotation.y-=rival.yaw||0;
+      rival.group.rollWheels(rival.wreckSpeed*dt);
     }
     for(const pool of [this.coins,this.pads]){
-      for(const item of pool)if(item.active)item.d-=this.speed*dt;
+      for(const item of pool)if(item.active){
+        item.d-=this.speed*dt;
+        if(item.group)this.placeCoin(item);
+        else this.placePad(item);
+      }
     }
-    this.cockpit.update(dt, this.speed, this.game.camera, this.playerX, 0, 0);
 
     this.chase.update(this,dt);
     this.spray.update(this,this.time,this.chase.car);
@@ -863,11 +868,7 @@ export class DriveScene extends Scene {
     }
 
     const gauge = this.boostTime > 0 ? this.boostTime / this.boostTotal : this.turbo;
-    const width = `${Math.round(gauge * 100)}%`;
-    if (width !== this.shownTurbo) {
-      this.shownTurbo = width;
-      this.turboFill.style.width = width;
-    }
+    fillGauge(this.turboFill,gauge*100);
 
     const boosting = this.boostTime > 0;
     if(this.arcade){
@@ -906,15 +907,11 @@ export class DriveScene extends Scene {
   }
 
   flashScore() {
-    this.scoreEl.classList.remove('flash');
-    void this.scoreEl.offsetWidth;
-    this.scoreEl.classList.add('flash');
+    pulse(this.scoreEl,'flash');
   }
 
   flashCoins() {
-    this.coinsEl.classList.remove('flash');
-    void this.coinsEl.offsetWidth;
-    this.coinsEl.classList.add('flash');
+    pulse(this.coinsEl,'flash');
   }
 
   resize(width, height) {
@@ -932,6 +929,7 @@ export class DriveScene extends Scene {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.canvas.removeEventListener('lostpointercapture', this.onPointerUp);
     clearHUD();
   }
 }

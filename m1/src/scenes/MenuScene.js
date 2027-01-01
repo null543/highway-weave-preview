@@ -1,6 +1,8 @@
+import {prepareVehicles} from '../cars.js';
 import {assignDriver,trafficPose} from '../traffic.js';
 import {BAY_START} from '../route.js';
 import {ENTRY} from '../tunnel.js';
+import {touches} from '../weave.js';
 import {Ride} from '../ride.js';
 import {hasNewUnlock,profile} from '../profile.js';
 import {GarageScene} from './GarageScene.js';
@@ -8,7 +10,7 @@ import {openDaily} from './DailyScene.js';
 import {openModes,openProfile} from './ModesScene.js';
 import {openDuo} from '../duo.js';
 import {Scene} from '../scene.js';
-import {clearHUD} from '../hud.js';
+import {clearHUD,radarDot} from '../hud.js';
 import {haptic} from '../haptics.js';
 import {el,loadBest,hasTouchScreen} from '../ui.js';
 import {iconDataURI} from '../icons.js';
@@ -27,6 +29,7 @@ function icon(name){
 export class MenuScene extends Scene {
   create(){
     this.game.menu=MenuScene;
+    this.cancelPreparation=prepareVehicles();
     const menu=el('main','cover');
     menu.innerHTML=`
       <header><div class="brand"><b></b><select class="start-zone" aria-label="Старт в одиночном заезде и с ботом">
@@ -133,6 +136,7 @@ export class MenuScene extends Scene {
     else if(location.hash.startsWith('#daily='))openDaily(this.game,new URLSearchParams(location.hash.slice(1)));
   }
   dispose(){
+    this.cancelPreparation?.();
     window.removeEventListener('keydown',this.onKey);
     clearHUD();
   }
@@ -271,7 +275,7 @@ export class FollowScene extends DriveScene {
     if(this.route[0].d < -15) this.route.shift();
     const row=this.route[0];
     const aligned=Math.abs(bot.lateral-this.playerX)<1.9;
-    const oldGap=bot.d;
+    const oldGap=bot.d,oldX=bot.lateral;
     const turn=Math.sign(row.to-row.from);
     bot.rate??=0;
     bot.hold=Math.max(0,(bot.hold||0)-dt);
@@ -332,7 +336,8 @@ export class FollowScene extends DriveScene {
     if(returning && bot.d>10)bot.returning=false;
     const brake=bot.rate<-2 && target<bot.rate-.15;
     bot.glow.opacity+=( (brake?1:.42)-bot.glow.opacity)*-Math.expm1(-12*dt);
-    bot.group.getObjectByName('brake').visible=brake;
+    this.botBrake??=bot.group.getObjectByName('brake');
+    this.botBrake.visible=brake;
     this.signal=row.notice!==undefined && u<1 ? turn : 0;
     const lit=this.signal && (this.time-row.notice)%.68<.36;
     for(const mesh of this.indicators.left) mesh.visible=this.signal<0 && lit;
@@ -352,9 +357,8 @@ export class FollowScene extends DriveScene {
       row.d>6 && row.d<54 ? (turn<0?'❮  ':'')+'Полоса '+(row.to+1)+(turn>0?'  ❯':''):
       bot.waiting>4?'Дай боту пройти':bot.d<0?'Бот сзади':this.chain?'В связке  ×'+this.chain:'';
     if(this.cue.textContent!==cue)this.cue.textContent=cue;
-    this.you.style.left=(50+this.playerX*100/9.6)+'%';
-    this.dot.style.left=(50+x*100/9.6)+'%';
-    this.dot.style.top=(61-bot.d*2.7)+'%';
+    radarDot(this.you,this.playerX,0,61);
+    radarDot(this.dot,x,bot.d,61);
     bot.yaw??=0;
     const vx=(x-bot.lateral)/Math.max(dt,.001);
     bot.lateral=x;
@@ -366,7 +370,8 @@ export class FollowScene extends DriveScene {
     bot.group.rotation.y-=bot.yaw;
     bot.group.suspend(bot.ride.roll,bot.ride.pitch,bot.ride.steer);
     super.updateTraffic(dt);
-    if(Math.abs(bot.d)<3.75 && Math.abs(bot.lateral-this.playerX)<1.64)this.crash(bot);
+    if(this.state==='playing'&&touches((this.beforeX??this.playerX)-oldX,this.playerX-bot.lateral,
+      oldGap,bot.d,1.64,3.75,3.75))this.crash(bot);
   }
 
 

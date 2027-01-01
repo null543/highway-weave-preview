@@ -57,3 +57,30 @@ export function addText(text, style = {}) {
 export function clearHUD() {
   hud().replaceChildren();
 }
+
+// Trigger once per burst without forcing a synchronous style/layout pass.
+export function pulse(node,token='flash'){
+  if(node.classList.contains?.(token))return;
+  const clear=()=>{
+    node.classList.remove(token);
+    node.removeEventListener('animationend',clear);
+    node.removeEventListener('animationcancel',clear);
+  };
+  node.addEventListener('animationend',clear);
+  node.addEventListener('animationcancel',clear);
+  node.classList.add(token);
+}
+
+// The marker is 10 x 16 CSS pixels. Translate relative to that box so
+// steering and closing distance only change compositor transforms.
+export function radarDot(node,x,gap=0,origin=50){
+  const px=(x*84/9.6).toFixed(2);
+  const py=((origin-50-gap*2.7)*.8).toFixed(2);
+  const pose='translate(-50%,-50%) translate('+px+'px,'+py+'px)';
+  if(node.style.transform!==pose)node.style.transform=pose;
+}
+
+export function fillGauge(node,percent){
+  const scale='scaleX('+Math.min(1,Math.max(0,Math.round(percent)/100))+')';
+  if(node.style.transform!==scale)node.style.transform=scale;
+}

@@ -1,3 +1,4 @@
+import {pulse,fillGauge} from '../hud.js';
 import * as THREE from 'three';
 import { DriveScene } from './DriveScene.js';
 import { WeaveTraffic, touches } from '../weave.js';
@@ -12,11 +13,6 @@ import { iconDataURI } from '../icons.js';
 
 function setText(node,value){
   if(node.textContent!==value)node.textContent=value;
-}
-
-function fill(node,percent){
-  const width=Math.round(percent)+'%';
-  if(node.style.width!==width)node.style.width=width;
 }
 
 function checkpointBanner() {
@@ -130,7 +126,7 @@ export class TimeAttackScene extends DriveScene {
     this.cpTitle = el('div', 'duel-title', `СЕКТОР 1 · ${this.nextCheckpoint} м · ${this.timeLeft.toFixed(1)} с`);
     const cpBar = el('div', 'cp-bar');
     this.cpFill = el('div', 'cp-fill');
-    this.cpFill.style.width = '0%';
+    fillGauge(this.cpFill,0);
     cpBar.append(this.cpFill);
     this.coinsEl.style.display = 'none';
     this.cpHud.append(this.cpTitle, cpBar);
@@ -188,7 +184,7 @@ export class TimeAttackScene extends DriveScene {
     }
 
     const progress = THREE.MathUtils.clamp((this.meters - this.sectorStart) / Math.max(1, this.sectorLength), 0, 1);
-    fill(this.cpFill,progress * 100);
+    fillGauge(this.cpFill,progress * 100);
     if (this.cpTitle) {
       setText(this.cpTitle,`СЕКТОР ${this.sector + 1} · ${Math.max(0, Math.round(d))} м · ${this.timeLeft.toFixed(1)} с`);
     }
@@ -607,8 +603,8 @@ export class DuelScene extends DriveScene {
     } else if (this.stageTime > 4 && boss.d > 22) {
       this.playerSP = Math.max(0, this.playerSP - (4.5 + (boss.d - 22) * 0.5) * dt);
     }
-    fill(this.youFill,this.playerSP);
-    fill(this.bossFill,this.bossSP);
+    fillGauge(this.youFill,this.playerSP);
+    fillGauge(this.bossFill,this.bossSP);
     setText(this.coinsEl,`ПОБЕД · ${this.wins} · ${boss.d < 0 ? '+' : ''}${Math.round(-boss.d)} м`);
 
     if (this.bossSP <= 0) {
@@ -783,11 +779,7 @@ export class SpeedTrapScene extends DriveScene {
       const kmh=Math.round(THREE.MathUtils.lerp(previousSpeed,this.speed,fraction)*3.6);
       const target = this.targetKmh();
       this.peakTrapKmh = Math.max(this.peakTrapKmh, kmh);
-      if (this.flashOverlay) {
-        this.flashOverlay.classList.remove('pop');
-        void this.flashOverlay.offsetWidth;
-        this.flashOverlay.classList.add('pop');
-      }
+      pulse(this.flashOverlay,'pop');
       this.nextTrap += this.trapGap;
       this.cameraGate.visible=false;
       if (kmh >= target) {
@@ -947,8 +939,8 @@ export class PursuitScene extends DriveScene {
     const bustWrap = el('div', 'duel-bar');
     this.escapeFill = el('div', 'pursuit-fill-escape');
     this.bustedFill = el('div', 'pursuit-fill-busted');
-    this.escapeFill.style.width = '0%';
-    this.bustedFill.style.width = '0%';
+    fillGauge(this.escapeFill,0);
+    fillGauge(this.bustedFill,0);
     escWrap.append(this.escapeFill);
     bustWrap.append(this.bustedFill);
     bars.append(escWrap, bustWrap);
@@ -1014,8 +1006,8 @@ export class PursuitScene extends DriveScene {
       }
     }
 
-    fill(this.escapeFill,this.escape);
-    fill(this.bustedFill,this.busted);
+    fillGauge(this.escapeFill,this.escape);
+    fillGauge(this.bustedFill,this.busted);
     setText(this.coinsEl,`ОТРЫВОВ · ${this.evades} · ★${this.heat}`);
 
     if (this.escape >= 100) {
