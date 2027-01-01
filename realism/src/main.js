@@ -29,5 +29,7 @@ registerIcons(['camera', 'play', 'pause', 'rotate-ccw', 'flag', 'zap', 'skip-for
 
 // On window so the running game can be inspected from outside the module graph.
 window.game = new SceneManager(renderer, camera, stage);
+// A shareable cabin preview must not overwrite the saved camera.
+window.game.cockpitPreview=new URLSearchParams(location.search).get('view')==='cockpit';
 window.game.start(MenuScene);
 window.game.run();

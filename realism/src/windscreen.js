@@ -49,9 +49,15 @@ export class Windscreen{
     // Keep visual variation independent of traffic generation.
     let seed=2131;
     this.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32);
-    group.add(this.mesh);
+    this.sheet=film(this.pivots);
+    this.sheet.position.copy(this.mesh.position);
+    this.sheet.rotation.copy(mount.rotation);
+    group.add(this.mesh,this.sheet);
   }
-  update(dt,rain,speed,sweep,tint){
+  update(dt,rain,speed,sweep,tint,light=0){
+    this.sheet.visible=rain>.01;
+    this.sheet.material.opacity=rain*(.36+.19*light);
+    this.mesh.material.opacity=.7+.24*light;
     const {mesh,drops,matrix}=this;
     if(tint&&rain>0){
       mesh.material.color.setHex(0xffffff).lerp(tint,.32);
@@ -61,7 +67,7 @@ export class Windscreen{
     this.credit-=spawn;
     for(let i=0;i<spawn&&drops.length<320;i++){
       drops.push({x:this.random()*1.42-.71,y:this.random()*.63,
-        size:.005+.014*this.random()**2,life:.65+this.random()*1.45});
+        size:.006+.017*this.random()**2,life:.65+this.random()*1.45});
     }
     let count=0;
     for(const drop of drops){
@@ -80,4 +86,40 @@ export class Windscreen{
     mesh.visible=count>0;
     if(count)mesh.instanceMatrix.needsUpdate=true;
   }
+}
+
+// A single, precomputed mask in glass coordinates. The two clean arcs share
+// the pivots and blade length used by the droplet simulation.
+function film(pivots){
+  const w=768,h=320,data=new Uint8Array(w*h*4);
+  let seed=3187;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const x=(i+.5)/w*1.52-.76,y=(j+.5)/h*.65;
+    let mist=.43;
+    for(const pivot of pivots){
+      const dx=x-pivot;
+      if(dx<.13*y)continue;
+      const r=Math.sqrt(dx*dx+y*y);
+      if(r>.633||r<.1)continue;
+      const line=Math.sin(r*475)*Math.sin(r*153);
+      const streak=.065+.05*line+.024*Math.sin(824*r);
+      const edge=Math.min(1,Math.abs(.60-r)*66);
+      mist=Math.min(mist,(r>.606?.39:streak)*edge+.65*(1-edge));
+    }
+    const p=(j*w+i)*4;
+    data[p]=149;data[p+1]=172;data[p+2]=190;
+    data[p+3]=255*mist*(.33+.67*rand());
+  }
+  const map=new THREE.DataTexture(data,w,h);
+  map.generateMipmaps=true;
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.needsUpdate=true;
+  const sheet=new THREE.Mesh(new THREE.PlaneGeometry(1.52,.65).translate(0,.325,-.018),
+    new THREE.MeshBasicMaterial({map,transparent:true,opacity:0,depthWrite:false}));
+  sheet.renderOrder=7;
+  // Transparent film is visual only, never a solid cabin surface.
+  sheet.raycast=()=>{};
+  return sheet;
 }

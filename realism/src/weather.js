@@ -59,11 +59,11 @@ const PRESETS = [
     mountainA: 0x1d2740, mountainB: 0x0e1424, stars: 1
   },
   { // Rain after midnight
-    skyTop: 0x050a19, skyHorizon: 0x394659,
+    skyTop: 0x050a19, skyHorizon: 0x394551,
     sunColor: 0xbbe2ff, sunU: .25, sunV: .56, sunRadius: .03, moon: .35,
-    fogNear: 12, fogFar: 183,
-    ambient: 0x8097cb, ambientI: .97,
-    dir: 0xb6cbff, dirI: .88,
+    fogNear: 9, fogFar: 132,
+    ambient: 0x798caa, ambientI: .76,
+    dir: 0xa2b2dc, dirI: .72,
     rain: .88, wet: 1, night: 1, lamp: 1, clouds: .88,
     cloudColor: 0x222949, terrain: 0x12182c,
     mountainA: 0x151f39, mountainB: 0x101523, stars: 0

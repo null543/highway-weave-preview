@@ -1,3 +1,4 @@
+import {driver} from './driver.js';
 import {batchCabin} from './cabinBatch.js';
 import {Windscreen} from './windscreen.js';
 import {Powertrain} from './powertrain.js';
@@ -61,7 +62,8 @@ export class Cockpit {
     // see the whole road from quite a way out, and the lane beside you at that.
     const narrow = THREE.MathUtils.clamp((1.05 - aspect) / 0.6, 0, 1);
     this.portrait=narrow;
-    this.fovBase = 56 + narrow * 34;
+    this.wide=THREE.MathUtils.smoothstep(aspect,.82,1.58);
+    this.fovBase = 56 + narrow * 34 + this.wide*10;
     this.fov = this.fovBase;
     camera.fov = this.fov;
     camera.updateProjectionMatrix();
@@ -125,7 +127,7 @@ export class Cockpit {
     this.interior.wiperR.rotation.z = sweep;
     if(this.cabin.visible&&(rain>.03||this.glass)){
       this.glass??=new Windscreen(this.interior);
-      this.glass.update(dt,rain,speed,sweep,this.highway.wash?.color);
+      this.glass.update(dt,rain,speed,sweep,this.highway.wash?.color,Math.min(1,this.highway.wash.intensity/63));
     }else if(this.glass){
       this.glass.drops.length=0;
       this.glass.previous=sweep;
@@ -177,8 +179,8 @@ export class Cockpit {
 
     this.eye.set(
       this.interior.eyeX + this.headLean,
-      this.interior.eyeY + this.dip + shakeY,
-      this.interior.eyeZ
+      this.interior.eyeY + this.dip + shakeY +.065*(this.wide||0),
+      this.interior.eyeZ+.22*(this.wide||0)
     );
     this.eye.applyMatrix4(this.cabin.matrixWorld);
     camera.position.copy(this.eye);
@@ -186,7 +188,7 @@ export class Cockpit {
 
     this.look.set(
       this.interior.eyeX + this.headLean * 1.5,
-      this.interior.eyeY - 4.1 + this.dip,
+      this.interior.eyeY - 4.1 - 10.1*(this.wide||0) + this.dip,
       -70
     );
     this.look.applyMatrix4(this.cabin.matrixWorld);
@@ -206,12 +208,13 @@ export class Cockpit {
 
 // Dashboard instruments are physical surfaces in the cabin, not HUD overlays.
 function fitSportCabin({group, wheel}, highway) {
-  wheel.position.y = .844;
+
   const metal = new THREE.MeshStandardMaterial({color:0xc6cbd2, metalness:.38, roughness:.24});
   const black = new THREE.MeshBasicMaterial({color:0x080c12});
-  const ambientHex = cabinAccent(profile().cabin);
+  const selected=profile().cabin;
+  const ambientHex=cabinAccent(selected);
   const ambientBase = new THREE.Color(ambientHex);
-  const metalBase = new THREE.Color(0x58606b);
+  const metalBase = new THREE.Color(0x120e0c);
   const shiftTone = new THREE.Color(0xff4a2b);
   const boostTone = new THREE.Color(0x88f4ff);
   const light = new THREE.MeshBasicMaterial({color:ambientBase.clone()});
@@ -228,7 +231,7 @@ function fitSportCabin({group, wheel}, highway) {
   panel.rotation.x = -.34;
   put(panel,box(.79,.159,.022),black,.19,0,0);
   put(panel,box(.79,.003,.003),metal,.19,-.079,.012);
-  put(group,box(1.55,.004,.005),light,0,.938,-.313);
+  put(group,box(1.55,.002,.003),light,0,.938,-.313);
   const ring = new THREE.TorusGeometry(.043,.004,10,44);
   const inner = new THREE.TorusGeometry(.036,.0016,6,40);
   const disk = new THREE.CircleGeometry(.043,40);
@@ -266,15 +269,23 @@ function fitSportCabin({group, wheel}, highway) {
     const ray=new THREE.CylinderGeometry(.0006,.004,.028,5);
     put(wheel,ray,metal,-Math.sin(a)*.014,Math.cos(a)*.014,.043).rotation.z=a;
   }
+  // Close the footwells and bridge the door pillars to the roof lining.
+  put(group,box(1.86,.16,2.1),black,0,.38,.04);
+  put(group,box(1.85,.49,.15),black,0,.65,-.71);
+  for(const side of [-1,1]){
+    put(group,box(.10,.30,.13),black,side*.658,1.56,-.366).rotation.x=.6;
+    put(group,box(.125,.095,1.28),black,side*.735,1.595,.17);
+  }
+  put(group,box(1.73,.125,.18),black,0,1.59,-.41);
   // Keep the cluster above the rim and in front of the padded dash lip.
   wheel.scale.setScalar(.86);
   wheel.position.set(-.3,.836,-.252);
   wheel.rotation.x=-.075;
   panel.name="driver-display";
-  panel.position.set(-.3,1.015,-.363);
+  panel.position.set(-.3,1.028,-.363);
   panel.scale.setScalar(.59);
   panel.rotation.x=-.24;
-  metal.emissive.setHex(0x666c74);
+  metal.emissive.setHex(0x282522);
   metal.roughness=.32;
   for(const part of group.children) {
     if(!part.isMesh) continue;
@@ -315,14 +326,22 @@ function fitSportCabin({group, wheel}, highway) {
   for(const side of [-1,1])put(group,box(.018,.004,.01),mapLight,side*.045,1.632,-.365);
   // Subtle exterior left wing mirror visible outside the A-pillar, with blind-spot LED.
   const housingMat=new THREE.MeshStandardMaterial({color:0x12151c,roughness:.42,metalness:.4});
-  put(group,box(.09,.024,.04),housingMat,-.82,1.0,-.78);
-  put(group,box(.16,.085,.09),housingMat,-.91,1.02,-.78);
-  put(group,new THREE.PlaneGeometry(.13,.068),new THREE.MeshBasicMaterial({color:0x586b88}),-.91,1.02,-.734);
+  put(group,box(.09,.024,.04),housingMat,-.846,1.06,-.685);
+  put(group,box(.177,.102,.056),housingMat,-.966,1.082,-.65).rotation.y=.46;
+  const wing=put(group,new THREE.PlaneGeometry(.145,.076),new THREE.MeshBasicMaterial({color:0xa2aec5}),-.958,1.08,-.609);
+  wing.name='wing-mirror';
+  wing.rotation.y=.46;
+
+  wing.rotation.x=-.14;
+  const uv=wing.geometry.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setX(i,.02+uv.getX(i)*.47);
   const bsmMat=new THREE.MeshBasicMaterial({color:0x2b1d0c});
-  put(group,box(.018,.016,.004),bsmMat,-.855,1.044,-.731);
+  put(group,box(.018,.016,.004),bsmMat,-.893,1.098,-.612);
   const bsmOff=new THREE.Color(0x2b1d0c),bsmOn=new THREE.Color(0xffaa24);
   // Sequential 7-LED shift-light strip mounted across the top arc of the steering rim.
-  const shiftLeds=[];
+  const shiftLeds=new THREE.InstancedMesh(box(.011,.0045,.004),new THREE.MeshBasicMaterial(),7);
+  shiftLeds.name='shift-lights';
+  wheel.add(shiftLeds);
   const ledOff=new THREE.Color(0x141820);
   const ledColors=[0x2dff88,0x2dff88,0xffb82e,0xffb82e,0xffb82e,0xff2e38,0xff2e38].map(c=>new THREE.Color(c));
   const ledCyan=new THREE.Color(0x5aeaff);
@@ -330,11 +349,13 @@ function fitSportCabin({group, wheel}, highway) {
   const ledWhite=new THREE.Color(0xffffff);
   for(let i=0;i<7;i++){
     const a=-.3+.1*i;
-    const mat=new THREE.MeshBasicMaterial({color:ledOff.clone()});
-    const led=put(wheel,box(.011,.0045,.004),mat,Math.sin(a)*.181,Math.cos(a)*.181,.022);
-    led.rotation.z=-a;
-    shiftLeds.push(mat);
+    pose.position.set(Math.sin(a)*.181,Math.cos(a)*.181,.022);
+    pose.rotation.z=-a;
+    pose.updateMatrix();
+    shiftLeds.setMatrixAt(i,pose.matrix);
+    shiftLeds.setColorAt(i,ledOff);
   }
+  shiftLeds.instanceColor.setUsage(THREE.DynamicDrawUsage);
   const graphite=new THREE.MeshStandardMaterial({color:0x242932,emissive:0x101217,roughness:.48});
   function trim(parent,w,h,r,x,y,z,mat) {
     const shape=new THREE.Shape();
@@ -359,7 +380,7 @@ function fitSportCabin({group, wheel}, highway) {
     c.fillStyle='#ffffff12'; c.fillRect(i,j,3,1);
   }
   const wash=c.createLinearGradient(0,0,0,128);
-  wash.addColorStop(0,'#010309fa'); wash.addColorStop(.15,ambientHex+'45');
+  wash.addColorStop(0,'#010309fa'); wash.addColorStop(.15,ambientHex+'24');
   wash.addColorStop(.5,'#00000000'); wash.addColorStop(1,'#030405ef');
   c.fillStyle=wash; c.fillRect(0,0,512,128);
   c.fillStyle='#b49c82';
@@ -401,7 +422,7 @@ function fitSportCabin({group, wheel}, highway) {
   texture.generateMipmaps=false;
   texture.minFilter=THREE.LinearFilter;
   put(panel,new THREE.PlaneGeometry(.768,.144),new THREE.MeshBasicMaterial({map:texture}),.19,0,.012);
-  const blue=ambientHex, white='#f0f7ff', red='#ff4738', nitro='#66f2ff';
+  const dialColor=selected?ambientHex:'#ff9745', white='#ffe3ba', red='#ff4738', nitro='#66f2ff';
   const gradient=g.createLinearGradient(0,0,0,192);
   gradient.addColorStop(0,'#0b111c'); gradient.addColorStop(.55,'#03050a'); gradient.addColorStop(1,'#070d16');
   function text(str,x,y,size,color=white) {
@@ -410,61 +431,76 @@ function fitSportCabin({group, wheel}, highway) {
   function gauge(x,value,max,label,accent) {
     g.save(); g.translate(x,96);
     const start=2.35, sweep=4.72;
+    const ring=g.createRadialGradient(0,0,45,0,0,92);
+    ring.addColorStop(0,'#100d0b');ring.addColorStop(.85,'#21160f');
+    ring.addColorStop(.94,'#050504');ring.addColorStop(.98,'#71503a');ring.addColorStop(1,'#080706');
+    g.fillStyle=ring;g.beginPath();g.arc(0,0,92,0,Math.PI*2);g.fill();
+    g.shadowColor=accent;g.shadowBlur=6;
     for(let i=0;i<=40;i++) {
-      g.save(); g.rotate(start+sweep*i/40);
-      g.fillStyle=i>=34?red:i<=40*value/max?accent:'#2c3846';
-      g.fillRect(i%5?76:68,-1.5,i%5?7:15,3); g.restore();
+      const angle=start+sweep*i/40;
+      g.save();g.rotate(angle);
+      g.fillStyle=i>=35?red:accent;
+      g.fillRect(i%5?74:65,-1.7,i%5?7:16,3.4);g.restore();
+      if(i%5===0)text(i*max/40,52*Math.cos(angle),52*Math.sin(angle)+6,16,i>=35?red:white);
     }
     g.save(); g.rotate(start+sweep*Math.min(1,value/max));
-    g.fillStyle=red; g.fillRect(48,-2,38,4); g.restore();
-    text(Math.round(value),0,12,39); text(label,0,38,15,accent); g.restore();
+    g.fillStyle='#ff4d25';g.fillRect(-13,-2,89,4);g.restore();
+    g.fillStyle='#151110';g.beginPath();g.arc(0,0,9,0,Math.PI*2);g.fill();
+    text(label,0,71,14,accent);
+    g.restore();
   }
+  const followHands=driver(group,wheel);
   batchCabin(wheel);
   batchCabin(group);
   let nextDraw=0;
   let previousPortrait;
   return (dt,kmh,time,{gear,previous,shift,rpm},boost,blindLeft=false,portrait=0)=>{
     if(previousPortrait!==portrait){
+      wheel.position.z=-.255+.003*portrait;
+      wheel.position.y=.847-.011*portrait;
       // Keep the entire instrument cluster behind the steering wheel on phones.
       previousPortrait=portrait;
-      panel.scale.x=.59-.14*portrait;
+      panel.scale.set(.64-.19*portrait,.69-.10*portrait,.59);
       panel.position.x=-.3-.19*panel.scale.x*portrait;
     }
+    followHands();
     const pulse=Math.sin(Math.PI*shift/.32);
     paddles[0].rotation.x=previous>gear?pulse*.32:0;
     paddles[1].rotation.x=previous<gear?pulse*.32:0;
     bsmMat.color.copy(blindLeft&&Math.floor(time*10)%2===0?bsmOn:bsmOff);
     light.color.copy(ambientBase).lerp(boostTone,Math.min(1,boost)*.6).lerp(shiftTone,pulse*.9);
+    light.color.multiplyScalar(.24+.54*boost);
     const redFlash=(rpm>7250||pulse>.25)&&Math.floor(time*18)%2===0;
     const sweepIdx=Math.floor((time*14)%7);
     for(let i=0;i<7;i++){
       if(boost>.25){
         const d=Math.abs(i-3)===Math.abs(sweepIdx-3);
-        shiftLeds[i].color.copy(d?ledWhite:ledCyan);
+        shiftLeds.setColorAt(i,d?ledWhite:ledCyan);
       }else if(redFlash){
-        shiftLeds[i].color.copy(pulse>.25?ledWhite:ledRed);
+        shiftLeds.setColorAt(i,pulse>.25?ledWhite:ledRed);
       }else{
         const on=rpm>=5200+i*375;
-        shiftLeds[i].color.copy(on?ledColors[i]:ledOff);
+        shiftLeds.setColorAt(i,on?ledColors[i]:ledOff);
       }
     }
+    shiftLeds.instanceColor.needsUpdate=true;
     const washLight=highway?.wash;
     if(washLight){
-      const level=Math.min(1,(washLight.intensity||0)/63)*.36;
+      const level=Math.min(1,(washLight.intensity||0)/63)*.17;
       metal.emissive.copy(metalBase).lerp(washLight.color,level);
     }
     if(time<nextDraw) return;
     nextDraw=time+.04;
     const isBoost=boost>.2;
-    const accent=isBoost?nitro:blue;
+    const accent=isBoost?nitro:dialColor;
     g.fillStyle=gradient; g.fillRect(0,0,1024,192);
     // Subtle horizontal OLED scanlines and top accent hairline.
     g.fillStyle='#ffffff08';
     for(let y=24;y<192;y+=24)g.fillRect(0,y,1024,1);
     g.fillStyle=accent;
     g.fillRect(0,0,1024,2.5);
-    gauge(101,kmh,350,'km/h',accent); gauge(417,rpm,8000,'RPM',accent);
-    text(isBoost?'NITRO':'SPORT',259,38,19,isBoost?nitro:accent);
+    gauge(101,kmh,320,'km/h',accent); gauge(417,rpm/1000,8,'×1000',accent);
+    text(Math.round(kmh)+' km/h',259,38,24,accent);
     g.save(); g.beginPath(); g.rect(192,45,135,88); g.clip();
     const offset=(previous<gear?1:-1)*shift/.32*88;
     if(shift) text('D'+previous,259,113+offset-Math.sign(offset)*88,59);
@@ -472,17 +508,34 @@ function fitSportCabin({group, wheel}, highway) {
     for(let i=0;i<9;i++) {
       g.fillStyle=i<gear?accent:'#1f2a38'; g.fillRect(202+i*13,151,10,5);
     }
-    // Right telemetry panel: live turbo bar + stepped RPM equalizer.
-    const barVal=Math.min(2.1,Math.max(0,(rpm-2200)/5600*1.15+(kmh/320)*.2+boost*.75));
-    text(isBoost?'NITRO   /   ACTIVE':'BOOST   /   '+barVal.toFixed(1)+' BAR',770,40,21,isBoost?nitro:white);
-    g.fillStyle='#182230'; g.fillRect(570,52,412,7);
-    g.fillStyle=isBoost?nitro:barVal>1.2?red:accent;
-    g.fillRect(570,52,Math.min(1,barVal/2)*412,7);
-    for(let i=0;i<32;i++) {
-      g.fillStyle=i<rpm/8000*32?(i>24?red:accent):'#1b2635';
-      g.fillRect(570+i*13,128-i*.8,9,14+i*.8);
+    // The small navigation display samples the same bend as the road mesh.
+    // The route scrolls beneath a fixed arrow without a second 3D camera.
+    g.save();
+    g.beginPath();g.rect(540,5,280,183);g.clip();
+    g.fillStyle='#111b24';g.fillRect(540,5,280,183);
+    g.strokeStyle='#253849';g.lineWidth=3;
+    const phase=highway.scroll%44;
+    for(let i=-1;i<6;i++){
+      const y=44*i+phase;
+      g.beginPath();g.moveTo(540,y+27);g.lineTo(821,y-24);g.stroke();
+      g.beginPath();g.moveTo(538+60*i,0);g.lineTo(573+60*i,192);g.stroke();
     }
-    text('SHUTOKO GT   •   9-SPEED DCT',770,170,15,accent);
+    const here=highway.xAt(0);
+    g.beginPath();
+    for(let d=-52;d<165;d+=4)g.lineTo(680+3.1*(highway.xAt(d)-here),149-d);
+    g.strokeStyle='#192334';g.lineWidth=17;g.stroke();
+    g.strokeStyle='#88c5ef';g.lineWidth=7;g.stroke();
+    g.translate(680,149);g.rotate(Math.atan(3.1*highway.slopeAt(0)));
+    g.fillStyle='#ffd492';g.beginPath();g.moveTo(0,-18);g.lineTo(14,12);
+    g.lineTo(0,6);g.lineTo(-14,12);g.fill();g.restore();
+    const barVal=Math.min(2.1,Math.max(0,(rpm-2200)/5600*1.15+(kmh/320)*.2+boost*.75));
+    text(isBoost?'NITRO':'BOOST',921,42,19,accent);
+    text(barVal.toFixed(1),921,97,46,white);
+    text('BAR',921,124,16,accent);
+    for(let i=0;i<12;i++){
+      g.fillStyle=i<barVal*6?accent:'#253041';
+      g.fillRect(848+i*12,147,8,14);
+    }
     texture.needsUpdate=true;
   };
 }

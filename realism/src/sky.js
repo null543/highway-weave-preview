@@ -302,13 +302,13 @@ export class Sky {
     this.rain.visible = active;
     if (!active) return;
 
-    this.rainMat.opacity = Math.min(0.6, rain * 0.6);
+    this.rainMat.opacity = Math.min(.4,rain*.36);
     // Drops live in a box around the camera; the road supplies their motion.
     this.rain.position.x = camera.position.x;
 
     const pos = this.rainPositions;
     const fall = 22;
-    const length = 0.35 + speed * 0.012;
+    const length = 0.22 + speed * 0.008;
 
     for (let i = 0; i < RAIN_COUNT; i++) {
       const o = i * 6;

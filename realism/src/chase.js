@@ -45,7 +45,7 @@ export class Chase {
     this.reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     this.active=true;
     try{this.active=localStorage.getItem('hw.camera')!=='cockpit'}catch{}
-    this.select(run,this.active);
+    this.select(run,run.game.cockpitPreview?false:this.active);
   }
   exhaustLight(boost,flash,time){
     this.exhaust.color.setHex(flash>.18?0xff8330:0x5bceff);
@@ -66,6 +66,7 @@ export class Chase {
   }
   toggle(run){
     if(run.state!=='playing')return;
+    run.game.cockpitPreview=false;
     this.select(run,!this.active);
     try{localStorage.setItem('hw.camera',this.active?'chase':'cockpit')}catch{}
   }

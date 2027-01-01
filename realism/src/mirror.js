@@ -14,6 +14,8 @@ export class RearView {
     this.texture.colorSpace=THREE.SRGBColorSpace;
     this.texture.generateMipmaps=false;
     this.texture.minFilter=THREE.LinearFilter;
+    const wing=cabin.getObjectByName('wing-mirror');
+    if(wing)wing.material.map=this.texture;
     this.frame=new THREE.Group();
     const mirror=new THREE.Mesh(new THREE.PlaneGeometry(.246,.0666),
       new THREE.MeshBasicMaterial({map:this.texture,alphaTest:.5,toneMapped:false}));
@@ -40,7 +42,7 @@ export class RearView {
     const {cockpit,playerX,traffic}=run;
     const road=cockpit.highway,s=cockpit.weather.current;
     const tall=THREE.MathUtils.clamp((1.1-run.game.camera.aspect)/.65,0,1);
-    this.frame.position.set(.03-.295*tall,1.336+.145*tall,-.535);
+    this.frame.position.set(.085-.35*tall,1.435+.046*tall,-.535);
     this.frame.scale.setScalar(1-.12*tall);
     this.frame.rotation.y=-.32+.25*tall;
     // Carry fractional frames so a 50 Hz display still samples at 30 Hz.
