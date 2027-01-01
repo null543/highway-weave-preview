@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {PERIOD} from './route.js';
 import {softDiscTexture} from './textures.js';
 
-const palette=[0xff3976,0x33e8ff,0xffac47,0x9683ff,0x49ffce,0xff654b,0x30d8ff,0xff8c38];
+const palette=[0xd93664,0x30bdd4,0xd98f3a,0x7d6bd6,0x3bc9a4,0xd95640,0x2eb4d4,0xd97830];
 const labels=[
   ['夜桜','SAKURA','FM  82.4'],['湾岸','BAYSIDE','P  /  24H'],
   ['食堂','RAMEN','OPEN  24H'],['銀河','GALAXY','ARCADE'],
@@ -24,38 +24,45 @@ function facades(){
   for(let i=0;i<8;i++){
     const [jp,title,tag]=labels[i],neon='#'+palette[i].toString(16).padStart(6,'0');
     g.save();g.translate(256*i,0);
-    g.fillStyle='#111627';g.fillRect(0,0,256,512);
+    // Weathered dark Tokyo concrete / tile facade base.
+    g.fillStyle=i%2?'#0c101c':'#101320';g.fillRect(0,0,256,512);
+    g.fillStyle='#060810';
+    g.fillRect(0,208,256,14);
     for(let j=0;j<5;j++){
-      const y=220+j*59;
-      g.fillStyle='#262e42';g.fillRect(0,y,256,8);
-      g.fillStyle='#080e1f';g.fillRect(0,y+8,256,5);
+      const y=222+j*58;
+      g.fillStyle='#1e2434';g.fillRect(0,y,256,7);
+      g.fillStyle='#050811';g.fillRect(0,y+7,256,6);
+      // Darker unlit floor gap every 3rd level for natural night rhythm.
+      const floorDark=(j+i)%4===2;
       for(let n=0;n<10;n++){
         const x=6+25*n;
-        g.fillStyle=(n*31+j*19+i)%7<3?['#ffcd89','#a3e3ff','#ffffce'][(j+i)%3]:'#263650';
-        g.globalAlpha=.42+.41*((n*37+j*17+i)%13)/12;
-        g.fillRect(x,y+16,20,29);
+        const lit=!floorDark&&((n*31+j*19+i)%7<3);
+        g.fillStyle=lit?['#e0b475','#8fc4e0','#e8dfc0'][(j+i)%3]:'#162030';
+        g.globalAlpha=lit?.34+.38*((n*37+j*17+i)%13)/12:.62;
+        g.fillRect(x,y+15,20,28);
         g.globalAlpha=1;
-        g.fillStyle='rgba(8,12,24,.44)';
-        g.fillRect(x,y+33,20,12);
-        g.fillRect(x+(n*7)%10,y+28,7,9);
-        if((i+j+n)%4===0)for(let l=0;l<6;l++)g.fillRect(x,y+16+l*2,20,1);
-        g.fillStyle='#192137';g.fillRect(x,y+21,20,3);
-        g.fillRect(x+10,y+16,2,29);
+        g.fillStyle='rgba(5,8,16,.56)';
+        g.fillRect(x,y+32,20,11);
+        g.fillRect(x+(n*7)%10,y+27,7,9);
+        if((i+j+n)%4===0)for(let l=0;l<6;l++)g.fillRect(x,y+15+l*2,20,1);
+        g.fillStyle='#111726';g.fillRect(x,y+20,20,3);
+        g.fillRect(x+10,y+15,2,28);
       }
     }
-    g.fillStyle='#090d1c';g.fillRect(7,6,242,202);
-    g.shadowColor=neon;g.shadowBlur=10;
-    g.strokeStyle=g.fillStyle=neon;g.lineWidth=4;
-    g.strokeRect(12,13,232,190);
+    // Recessed dark signage housing.
+    g.fillStyle='#060912';g.fillRect(7,6,242,200);
+    g.shadowColor=neon;g.shadowBlur=7;
+    g.strokeStyle=g.fillStyle=neon;g.lineWidth=3.5;
+    g.strokeRect(12,13,232,188);
     g.textAlign='center';g.textBaseline='middle';
-    g.font='900 83px sans-serif';g.fillText(jp,128,73,202);
-    g.font='900 40px sans-serif';g.fillText(title,128,136,208);
-    g.fillRect(24,166,208,26);
-    g.fillRect(0,282,256,1.5);g.fillRect(0,456,256,2);
-    g.shadowBlur=0;g.fillStyle='#101327';g.font='900 20px sans-serif';
-    g.fillText(tag,128,180,185);
-    g.fillStyle='#10122745';
-    for(let y=16;y<202;y+=5)g.fillRect(12,y,231,1);
+    g.font='900 81px sans-serif';g.fillText(jp,128,73,200);
+    g.font='900 39px sans-serif';g.fillText(title,128,136,204);
+    g.fillRect(24,166,208,24);
+    g.fillStyle='#182032';g.fillRect(0,282,256,2);g.fillRect(0,456,256,2);
+    g.shadowBlur=0;g.fillStyle='#0a0d19';g.font='900 19px sans-serif';
+    g.fillText(tag,128,179,182);
+    g.fillStyle='#07091255';
+    for(let y=16;y<200;y+=5)g.fillRect(12,y,231,1);
     g.restore();
   }
   const tex=new THREE.CanvasTexture(c);
@@ -125,10 +132,29 @@ export function nightCity(road){
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float shop;\n'+shader.vertexShader.replace('#include <uv_vertex>',
       '#include <uv_vertex>\n vMapUv.x=(shop+.009+.982*vMapUv.x)/8.;\n if(abs(normal.x)>.5)vMapUv.y*=.55;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #ifdef USE_FOG
+        // Dim distant signage softly into haze so approaching frontages never pop.
+        float distFade=smoothstep(85.,230.,vFogDepth);
+        float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(luma)*.72,distFade*.52);
+        float haze=smoothstep(fogNear,fogFar,vFogDepth);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,haze*.96);
+      #endif
+    `);
   };
   const buildings=new THREE.InstancedMesh(shape,material,32);
-  const halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
-    new THREE.MeshBasicMaterial({map:softDiscTexture(),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}),32);
+  const haloMat=new THREE.MeshBasicMaterial({map:softDiscTexture(),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true});
+  haloMat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      #ifdef USE_FOG
+        float hFade=1.-smoothstep(65.,210.,vFogDepth);
+        outgoingLight*=hFade;
+      #endif
+      #include <opaque_fragment>
+    `);
+  };
+  const halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),haloMat,32);
   // Allocate explicitly because only a portion of one loop is visible.
   buildings.name='night-frontages';
   for(const mesh of [buildings,halos]){
@@ -170,8 +196,8 @@ export function nightCity(road){
     road.neonCount=buildings.count=halos.count=count;
     buildings.instanceMatrix.needsUpdate=tiles.needsUpdate=true;
     halos.instanceMatrix.needsUpdate=halos.instanceColor.needsUpdate=true;
-    material.color.setScalar(.52+.28*s.lamp);
-    halos.material.opacity=(.13+.14*s.wet)*s.lamp;
+    material.color.setScalar(.48+.24*s.lamp);
+    halos.material.opacity=(.10+.11*s.wet)*s.lamp;
     halos.visible=s.lamp>.05;
   };
 }

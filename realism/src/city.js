@@ -14,14 +14,21 @@ export function skyline(root,random=Math.random){
   const facade=new Float32Array(96*2);
   geo.setAttribute('facade',new THREE.InstancedBufferAttribute(facade,2));
   material.onBeforeCompile=shader=>{
-    // Tall towers fading into mist should retain a hint of window light
-    // above the horizon instead of turning into solid fog-coloured blocks.
+    // Depth-plane contrast separation: foreground towers stay crisp and dark,
+    // distant towers desaturate and compress into cool Tokyo night haze while
+    // retaining faint elevated window pinpoints above the horizon.
     shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
       #ifdef USE_FOG
         float haze=smoothstep(fogNear,fogFar,vFogDepth);
-        float elevation=smoothstep(0.,.55,vMapUv.y);
-        vec3 mist=fogColor*(1.-.39*elevation);
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,mist,haze*(.95-.12*elevation));
+        float farPlane=smoothstep(65.,210.,vFogDepth);
+        float elevation=smoothstep(0.,.58,vMapUv.y);
+        float luma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+        // Compress contrast and cool distant planes so foreground reads clearly.
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(luma)*vec3(.88,.96,1.10),farPlane*.42);
+        float baseBounce=(1.-smoothstep(.0,.18,vMapUv.y))*(1.-farPlane)*.055;
+        gl_FragColor.rgb+=vec3(1.,.64,.36)*baseBounce;
+        vec3 mist=fogColor*(1.-.42*elevation);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,mist,haze*(.96-.14*elevation));
       #endif
     `);
     shader.vertexShader='attribute vec2 facade;\n'+shader.vertexShader.replace('#include <uv_vertex>',
@@ -34,16 +41,22 @@ export function skyline(root,random=Math.random){
   towers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const blocks=Array.from({length:96},(_,i)=>{
     const h=10+random()**2*65;
+    const isBack=i%4>1;
+    const w=10+pick()*5.5;
+    const dep=10+pick()*6;
     const m=towers.instanceMatrix.array,base=16*i;
-    m[base]=12;m[base+5]=h;m[base+10]=13;m[base+13]=h/2-1;
+    m[base]=w;m[base+5]=h;m[base+10]=dep;m[base+13]=h/2-1;
     facade[2*i]=(5*i+Math.floor(i/4))%8;
     facade[2*i+1]=Math.min(1,Math.ceil(h/2.5)/31);
-    towers.setColorAt(i,new THREE.Color().setHSL(.56+random()*.25,.38,.63+random()*.34));
-    return {h,x:(i%2?1:-1)*(23+(i%4>1?35:0)+random()*15),d:Math.floor(i/4)*19+random()*7};
+    const hue=.56+random()*.25;
+    const sat=isBack?.24:.34;
+    const light=(isBack?.48:.60)+random()*(isBack?.22:.30);
+    towers.setColorAt(i,new THREE.Color().setHSL(hue,sat,light));
+    return {h,x:(i%2?1:-1)*(23+(isBack?35:0)+random()*15),d:Math.floor(i/4)*19+random()*7};
   });
   const detail=district(root,blocks);
   return (road,s)=>{
-    material.color.setRGB(.72+.18*s.lamp,.83,.83+.08*s.night);
+    material.color.setRGB(.64+.16*s.lamp,.74,.78+.08*s.night);
     const matrices=towers.instanceMatrix.array;
     for(let i=0;i<blocks.length;i++){
       const b=blocks[i];
@@ -76,24 +89,30 @@ function signAtlas(){
   g.textBaseline='middle';
   words.forEach((word,i)=>{
     const x=i*64;
-    const tint=['#ff5389','#5cefff','#ffb54d','#ae90ff'][i%4];
-    g.fillStyle='#100c27';
+    const tint=['#d94674','#46b9d1','#cf9142','#8d73d6'][i%4];
+    g.fillStyle='#090b17';
     g.fillRect(x,0,64,512);
+    // Subtle dark metal housing ribs.
+    g.fillStyle='#14192a';
+    g.fillRect(x,0,4,512);g.fillRect(x+60,0,4,512);
     g.strokeStyle=g.shadowColor=tint;
-    g.shadowBlur=8;
-    g.lineWidth=3;
-    g.strokeRect(x+5,6,54,500);
+    g.shadowBlur=6;
+    g.lineWidth=2.5;
+    g.strokeRect(x+6,7,52,498);
     g.fillStyle=tint;
     for(let j=0;j<3;j++){
-      g.fillRect(x+17,21+j*8,30,3);
-      g.fillRect(x+17,470+j*8,30,3);
+      g.fillRect(x+17,22+j*8,30,2.5);
+      g.fillRect(x+17,468+j*8,30,2.5);
     }
-    g.font='900 41px sans-serif';
+    g.font='900 40px sans-serif';
     for(let j=0;j<word.length;j++){
-      const y=256+(j-(word.length-1)/2)*Math.min(96,392/word.length);
-      g.fillText(word[j],x+32,y,45);
+      const y=256+(j-(word.length-1)/2)*Math.min(96,388/word.length);
+      g.fillText(word[j],x+32,y,43);
     }
     g.shadowBlur=0;
+    // Slight weathered grille over backlit panel.
+    g.fillStyle='rgba(5,7,14,.22)';
+    for(let y=18;y<496;y+=7)g.fillRect(x+6,y,52,1);
   });
   const atlas=new THREE.CanvasTexture(c);
   atlas.colorSpace=THREE.SRGBColorSpace;
@@ -112,6 +131,17 @@ function district(root,blocks){
   neon.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float column;\n'+shader.vertexShader.replace('#include <uv_vertex>',
       '#include <uv_vertex>\n vMapUv.x=(column+.025+.95*vMapUv.x)/8.;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #ifdef USE_FOG
+        // Attenuate distant neon brightness and saturation so signs never drown
+        // out traffic brake lights or lane markings ahead.
+        float signFade=smoothstep(75.,220.,vFogDepth);
+        float signLuma=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(signLuma)*.68,signFade*.62);
+        float signHaze=smoothstep(fogNear,fogFar,vFogDepth);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,signHaze*.94);
+      #endif
+    `);
   };
   const signs=new THREE.InstancedMesh(plane,neon,columns.length);
   for(const mesh of [boxes,signs]){
@@ -138,12 +168,13 @@ function district(root,blocks){
   let count=0,sign=0;
   for(let i=0;i<blocks.length;i++){
     const b=blocks[i],side=Math.sign(b.x),top=b.h-1;
-    const tint=[0xff658c,0x71dfff,0xffb560,0xb780ff,0xff405d][i%5];
+    const isBack=i%4>1;
+    const tint=(isBack?[0x463244,0x2e4e63,0x594435,0x3c3758,0x4d2a37]:[0xc94e72,0x52aac9,0xcc8e4d,0x8661c9,0xc93850])[i%5];
     if(i%3!==0){
       const h=1.5+(i%7)*.7;
-      box(b,0,top+h/2,0,8,h,9,0x191d34);
+      box(b,0,top+h/2,0,8,h,9,0x111524);
       box(b,0,top+h,0,8.1,.24,9.1,tint);
-      if(i%4<2){
+      if(!isBack&&i%4<2){
         const height=Math.min(16,b.h-2);
         model.position.set(0,2+height*.5,0);
         model.rotation.y=-side*.64;
@@ -152,7 +183,7 @@ function district(root,blocks){
         attach(signs,sign++,b,-side*5.8,6.85);
       }
     }else{
-      box(b,0,top+4,0,.22,8,.22,0x393e59);
+      box(b,0,top+4,0,.22,8,.22,0x2b3044);
       beacons.push({index:count,phase:i*1.37});
       box(b,0,top+8,0,.56,.58,.56,0x4b101e);
       box(b,-side*5.92,top/2,6.52,.16,top,.16,tint);
@@ -161,7 +192,7 @@ function district(root,blocks){
   boxes.count=count;
   const on=new THREE.Color(0xff2b40),off=new THREE.Color(0x4b101e);
   return (road,s)=>{
-    neon.color.setScalar(.36+.64*s.lamp);
+    neon.color.setScalar(.32+.52*s.lamp);
     for(const part of parts){
       const {block,array,offset}=part;
       array[offset]=block.worldX+part.x;
@@ -178,54 +209,90 @@ function district(root,blocks){
   };
 }
 
-// Subdivide floors in texture space. The walls still share one instanced draw.
+// Subdivide floors in texture space. Eight distinct Tokyo archetypes with
+// dark mechanical/louver floors, structural cores and muted night color temps.
 function officeAtlas(random){
   const c=document.createElement('canvas');
   c.width=2048;c.height=1024;
   const g=c.getContext('2d');
+  const wallTop=['#232f42','#1c2d3d','#2d2838','#1f273b','#161e2d','#282d38','#1d2a3a','#222836'];
+  const accentTop=['#7bb6d4','#d68a5c','#d4b98d','#7c8fd9','#c99b6a','#6fa8c9','#98c2e0','#d47864'];
+  const steps=[32,26,38,24,30,34,28,22];
+  const colCounts=[10,14,6,8,10,9,12,13];
   for(let k=0;k<8;k++){
     g.save();
     g.translate(k*256,0);
-    const step=[31,25,36,22][k%4],cols=[10,14,7,9][k%4];
-    const dx=248/cols;
+    const step=steps[k],cols=colCounts[k];
+    const dx=244/cols;
     const gradient=g.createLinearGradient(0,0,0,1024);
-    gradient.addColorStop(0,['#35445c','#264259','#453d50','#2d3853'][k%4]);
-    gradient.addColorStop(.55,'#151e2f');gradient.addColorStop(1,'#0b111c');
+    gradient.addColorStop(0,wallTop[k]);
+    gradient.addColorStop(.52,'#101622');
+    gradient.addColorStop(1,'#070a12');
     g.fillStyle=gradient;g.fillRect(0,0,256,1024);
-    for(let y=8;y+step<1024;y+=step){
-      const h=step*(k%2?.74:.6);
-      const occupancy=random()**2*.82;
-      const cool=random()<(k<4?.27:.74);
-      g.fillStyle='#060b15';g.fillRect(0,y-1,256,h+4);
-      g.fillStyle='#50607d';g.fillRect(0,y+h+3,256,1);
-      const tint=cool?['#bedbeb','#89accd','#ddedff']:['#ffda9d','#fed0a3','#ffe8cb'];
+    // Vertical dark structural core / corner piers for authentic sky gaps.
+    g.fillStyle='#05080f';
+    g.fillRect(0,0,k===2?14:8,1024);
+    g.fillRect(k===2?242:248,0,k===2?14:8,1024);
+    if(k===3||k===5)g.fillRect(122,0,12,1024);
+
+    let floor=0;
+    for(let y=10;y+step<1024;y+=step,floor++){
+      const mech=(floor===6||floor===15||floor===24||(k===6&&floor===11));
+      if(mech){
+        // Mechanical / technical louver floor (технический этаж).
+        g.fillStyle='#060910';g.fillRect(0,y-2,256,step+2);
+        g.fillStyle='#1b2434';
+        for(let ly=y+3;ly<y+step-4;ly+=4)g.fillRect(8,ly,240,2);
+        g.fillStyle='#3c4b62';g.fillRect(0,y,256,1);g.fillRect(0,y+step-2,256,1);
+        // Subtle technical service indicator lamps.
+        g.fillStyle=k%2?'rgba(255,148,72,.38)':'rgba(110,196,255,.32)';
+        g.fillRect(18,y+step/2-1,4,2);g.fillRect(234,y+step/2-1,4,2);
+        continue;
+      }
+      const h=step*(k%2?.68:.54);
+      const darkBand=random()<.24;
+      const occupancy=darkBand?0.05:random()**1.9*.72;
+      const cool=random()<(k===0||k===6||k===7?.72:k===4?.18:.42);
+      g.fillStyle='#04070d';g.fillRect(0,y-2,256,h+5);
+      g.fillStyle=k===2||k===5?'#39455c':'#283349';g.fillRect(0,y+h+3,256,1);
+      // Realistic Tokyo night color temperatures (2700K / 3500K / 5500K).
+      const tint=cool?['#a6c6d8','#7e9db8','#c6dae8']:['#e6bb7f','#d9a672','#ebd2aa'];
       let lit=false;
       for(let j=0;j<cols;j++){
-        const x=4+j*dx,w=dx-(k===2?5:2);
-        if(random()<.63)lit=random()<occupancy;
-        g.fillStyle=lit?tint[Math.floor(random()*3)]:'#233149';
-        g.globalAlpha=lit?.38+random()*.61:.32+random()*.5;
+        const x=6+j*dx,w=dx-(k===2?6:k===3?4:2.2);
+        if(w<=2)continue;
+        if(random()<.58)lit=random()<occupancy;
+        g.fillStyle=lit?tint[Math.floor(random()*3)]:'#151e2e';
+        g.globalAlpha=lit?.30+random()*.52:.48+random()*.42;
         g.fillRect(x,y,w,h);
         g.globalAlpha=1;
         if(lit){
-          g.fillStyle='#fffcec';g.fillRect(x+2,y+2,w*.68,1.3);
-          g.fillStyle='rgba(12,21,36,.42)';
-          g.fillRect(x,y+h*.45,w,h*.55);
-          g.fillRect(x+random()*w*.45,y+h*.64,w*.38,h*.36);
-          if(random()<.26){
-            g.fillStyle='rgba(20,29,44,.53)';
-            for(let u=0;u<h*.72;u+=2.5)g.fillRect(x,y+u,w,1.25);
+          g.fillStyle='#fff6e0';g.globalAlpha=.45;
+          g.fillRect(x+1.5,y+1.5,w*.62,1.2);
+          g.globalAlpha=1;
+          g.fillStyle='rgba(7,12,22,.50)';
+          g.fillRect(x,y+h*.48,w,h*.52);
+          g.fillRect(x+random()*w*.45,y+h*.62,w*.4,h*.38);
+          if(random()<.30){
+            g.fillStyle='rgba(12,18,30,.58)';
+            for(let u=0;u<h*.76;u+=2.5)g.fillRect(x,y+u,w,1.2);
           }
         }
-        g.fillStyle='#111924';
-        g.fillRect(x+w*.6,y,1,h);
+        g.fillStyle='#0a0f19';
+        g.fillRect(x+w*.58,y,1.2,h);
+        if(k===3){
+          // Residential balcony railing bar.
+          g.fillStyle='#242e40';g.fillRect(x-1,y+h-3,w+2,2.5);
+        }
       }
     }
-    g.fillStyle='rgba(5,9,16,.47)';
-    for(let x=0;x<256;x+=dx*(k%2?4:3))g.fillRect(x,0,4,1024);
-    g.fillStyle=['#a0d8f1','#ffa472','#ffe3b7','#97afff'][k%4];
+    g.fillStyle='rgba(4,6,12,.58)';
+    const pillarStep=dx*(k%2?4:3);
+    for(let x=0;x<256;x+=pillarStep)g.fillRect(x,0,k===2?6:4,1024);
+    g.fillStyle=accentTop[k];g.globalAlpha=.62;
     g.fillRect(0,3,256,2);
-    if(k%2)g.fillRect(8,0,2,1024);
+    if(k%2)g.fillRect(10,0,1.5,1024);
+    g.globalAlpha=1;
     g.restore();
   }
   const map=new THREE.CanvasTexture(c);

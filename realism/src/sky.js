@@ -220,29 +220,51 @@ export class Sky {
 
     // Tokyo urban light-pollution dome above the horizon at dusk/night.
     if (s.night > 0.12) {
-      const dome = g.createRadialGradient(CANVAS_W * 0.48, HORIZON_Y, 12, CANVAS_W * 0.48, HORIZON_Y, 210);
-      dome.addColorStop(0, `rgba(255, 130, 92, ${0.24 * s.night})`);
-      dome.addColorStop(0.45, `rgba(82, 165, 255, ${0.16 * s.night})`);
+      const dome = g.createRadialGradient(CANVAS_W * 0.48, HORIZON_Y, 10, CANVAS_W * 0.48, HORIZON_Y, 220);
+      dome.addColorStop(0, `rgba(245, 118, 82, ${0.20 * s.night})`);
+      dome.addColorStop(0.32, `rgba(74, 118, 210, ${0.14 * s.night})`);
+      dome.addColorStop(0.68, `rgba(28, 42, 88, ${0.09 * s.night})`);
       dome.addColorStop(1, 'rgba(0, 0, 0, 0)');
       g.fillStyle = dome;
-      g.fillRect(0, HORIZON_Y - 190, CANVAS_W, 190);
+      g.fillRect(0, HORIZON_Y - 195, CANVAS_W, 195);
     }
 
     this.drawRidge(g, this.ridgeFar, 94, `#${s.mountainA.getHexString()}`, hor, true);
     this.drawRidge(g, this.ridgeNear, 52, `#${s.mountainB.getHexString()}`, hor, false);
 
+    // Layered distant Tokyo skyline silhouette along the horizon at night so
+    // 3D towers merge seamlessly into the urban horizon without hard cutoff.
+    if (s.night > 0.20) {
+      let sseed = 3137;
+      const srnd = () => ((sseed = Math.imul(sseed, 1664525) + 1013904223 >>> 0) / 4294967296);
+      g.fillStyle = `rgba(10, 14, 28, ${0.58 * s.night})`;
+      for (let x = 0; x < CANVAS_W; ) {
+        const bw = 6 + Math.floor(srnd() * 14);
+        const bh = 6 + Math.floor(srnd() ** 1.5 * 24);
+        g.fillRect(x, HORIZON_Y - bh, bw, bh + 2);
+        x += bw + Math.floor(srnd() * 3);
+      }
+      g.fillStyle = `rgba(6, 10, 22, ${0.72 * s.night})`;
+      for (let x = 0; x < CANVAS_W; ) {
+        const bw = 5 + Math.floor(srnd() * 10);
+        const bh = 4 + Math.floor(srnd() ** 1.6 * 16);
+        g.fillRect(x, HORIZON_Y - bh, bw, bh + 2);
+        x += bw + Math.floor(srnd() * 4);
+      }
+    }
+
     // Distant Tokyo bay/foothill lights along the base of the horizon at night.
     if (s.night > 0.25) {
       let lseed = 8191;
       const lrnd = () => ((lseed = Math.imul(lseed, 1664525) + 1013904223 >>> 0) / 4294967296);
-      const colors = ['#ffd58a', '#8ae8ff', '#ff5068'];
-      g.globalAlpha = Math.min(1, s.night * 0.85);
-      for (let i = 0; i < 95; i++) {
+      const colors = ['#ffd084', '#7ed8f5', '#e84a62'];
+      g.globalAlpha = Math.min(1, s.night * 0.78);
+      for (let i = 0; i < 110; i++) {
         const lx = lrnd() * CANVAS_W;
-        const ly = HORIZON_Y - 1 - lrnd() * 7;
+        const ly = HORIZON_Y - 1 - lrnd() * 12;
         const roll = lrnd();
         g.fillStyle = roll < 0.62 ? colors[0] : roll < 0.88 ? colors[1] : colors[2];
-        g.fillRect(lx, ly, 1.4, 1.4);
+        g.fillRect(lx, ly, 1.3, 1.3);
       }
       g.globalAlpha = 1;
     }
