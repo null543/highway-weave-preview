@@ -1,0 +1,233 @@
+// Canvas-painted textures. Everything is drawn in code — there are no image
+// files to load — and each factory returns a fresh texture so a scene's
+// teardown can dispose it without touching another scene's copy.
+
+import * as THREE from 'three';
+
+/// A white disc fading to nothing at its edge. Tint it for shadows, light
+/// pools, headlights — anything that needs a soft round falloff.
+export function softDiscTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(canvas);
+}
+
+// A seamless multi-scale aggregate. Cache pixels, but let each scene own
+// its GPU texture. The route and traffic random streams are independent.
+let asphalt;
+export function asphaltTexture(){
+  const n=512;
+  if(!asphalt){
+    let seed=4721;
+    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    asphalt=new Uint8Array(n*n*4);
+    const field=new Float32Array(n*n).map(rand);
+    function noise(x,y,period){
+      const ix=x|0,iy=y|0,a=x-ix,b=y-iy;
+      const row=n*iy,next=n*((iy+1)%period),k=(ix+1)%period;
+      return (1-b)*(field[row+ix]*(1-a)+field[row+k]*a)+b*(field[next+ix]*(1-a)+field[next+k]*a);
+    }
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      const index=(j*n+i)*4;
+      const grit=rand(),stone=noise(i/2,j/2,256);
+      const coarse=noise(i/8,j/8,64),water=noise(i/64,j/64,8);
+      asphalt[index]=255*(.71*grit+.29*stone);
+      asphalt[index+1]=255*(.45*coarse+.36*noise(i/4,j/32,128)+.19*stone);
+      asphalt[index+2]=255*(.54*water+.28*noise(i/16,j/16,32)+.18*coarse);
+      asphalt[index+3]=255;
+    }
+  }
+  const map=new THREE.DataTexture(asphalt,n,n);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.generateMipmaps=true;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.magFilter=THREE.LinearFilter;
+  map.anisotropy=4;
+  map.needsUpdate=true;
+  return map;
+}
+
+/// A soft bank of cloud, white on transparent, tinted by the weather.
+export function cloudTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const g = canvas.getContext('2d');
+  for (let i = 0; i < 18; i++) {
+    const x = 46 + Math.random() * 164;
+    const y = 48 + Math.random() * 44;
+    const r = 22 + Math.random() * 34;
+    const grad = g.createRadialGradient(x, y, 2, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/// The instrument cluster: two lit dials with needles, glazing in the dark.
+export function instrumentTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const g = canvas.getContext('2d');
+
+  g.fillStyle = '#05070c';
+  g.fillRect(0, 0, 256, 96);
+
+  const dial = (cx, cy, r, accent, needle) => {
+    g.strokeStyle = 'rgba(120, 170, 255, 0.35)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+
+    g.strokeStyle = accent;
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(cx, cy, r - 6, Math.PI * 0.75, Math.PI * 1.85);
+    g.stroke();
+
+    g.strokeStyle = 'rgba(200, 225, 255, 0.8)';
+    g.lineWidth = 2;
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * 0.75 + (Math.PI * 1.1 * i) / 10;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.beginPath();
+      g.moveTo(cx + c * (r - 8), cy + s * (r - 8));
+      g.lineTo(cx + c * (r - 13), cy + s * (r - 13));
+      g.stroke();
+    }
+
+    const na = Math.PI * 0.75 + Math.PI * 1.1 * needle;
+    g.strokeStyle = '#ff5a78';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(na) * (r - 15), cy + Math.sin(na) * (r - 15));
+    g.stroke();
+
+    g.fillStyle = '#0b0e16';
+    g.beginPath();
+    g.arc(cx, cy, 5, 0, Math.PI * 2);
+    g.fill();
+  };
+
+  dial(72, 56, 40, '#49e0ff', 0.62);
+  dial(186, 56, 40, '#ff9a3c', 0.38);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+
+/// Glowing chevrons painted on the tarmac: a boost strip, seen from above.
+export function boostPadTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const g = canvas.getContext('2d');
+
+  // Chevrons whose point faces up the texture: forwards, away from the car.
+  for (let i = 0; i < 3; i++) {
+    const y = 30 + i * 76;
+    g.strokeStyle = 'rgba(255, 190, 60, 0.32)';
+    g.lineWidth = 26;
+    g.beginPath();
+    g.moveTo(12, y + 50);
+    g.lineTo(64, y);
+    g.lineTo(116, y + 50);
+    g.stroke();
+
+    g.strokeStyle = 'rgba(130, 240, 255, 0.95)';
+    g.lineWidth = 12;
+    g.beginPath();
+    g.moveTo(14, y + 48);
+    g.lineTo(64, y);
+    g.lineTo(114, y + 48);
+    g.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// Cut-out street trees. Baking branches and leaf clusters avoids hundreds
+// of small transparent meshes and avoids blending-order errors at night.
+export function canopy(){
+  const c=document.createElement('canvas');
+  c.width=c.height=256;
+  const g=c.getContext('2d');
+  let s=43;
+  const rand=()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<42;i++){
+    const a=rand()*6.283,r=Math.sqrt(rand());
+    const x=128+93*Math.cos(a)*r,y=106+83*Math.sin(a)*r;
+    g.strokeStyle='#352e28';g.lineWidth=2;
+    g.beginPath();g.moveTo(128,255);
+    g.quadraticCurveTo(128,145,x,y);g.stroke();
+    for(let j=0;j<68;j++){
+      const b=rand()*6.283,d=rand()*29;
+      g.fillStyle=['#294033','#304c39','#40604b','#53704f'][j%4];
+      g.fillRect(x+Math.cos(b)*d,y+Math.sin(b)*d,3+rand()*6,3+rand()*6);
+    }
+  }
+  const texture=new THREE.CanvasTexture(c);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function barrier(){
+  const c=document.createElement('canvas');
+  c.width=128;c.height=512;
+  const g=c.getContext('2d');
+  const shade=g.createLinearGradient(0,0,128,0);
+  for(const [x,color] of [[0,'#38383d'],[.12,'#666975'],[.27,'#adb1b5'],[.32,'#767984'],[.86,'#bdc1c6'],[.92,'#656675'],[.96,'#d0d5df'],[1,'#737686']])shade.addColorStop(x,color);
+  g.fillStyle=shade;g.fillRect(0,0,128,512);
+  let seed=5;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  g.fillStyle='rgba(16,14,10,.11)';
+  for(let i=0;i<3500;i++)g.fillRect(random()*128,random()*512,random()*6,1+random()*2);
+  for(let i=0;i<20;i++)g.fillRect(15,random()*512,random()*100,1+random()*4);
+  g.fillStyle='#252a31';g.fillRect(0,0,128,4);
+  for(const y of [65,445])for(const x of [51,100]){
+    g.fillStyle='#d3d4d7';g.fillRect(x-1,y,5,5);
+    g.fillStyle='#414148';g.fillRect(x,y,5,5);
+  }
+  const texture=new THREE.CanvasTexture(c);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.wrapT=THREE.RepeatWrapping;
+  texture.anisotropy=4;
+  return texture;
+}
+
+export function contactShadow(){
+  const n=96,data=new Uint8Array(n*n*4);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=Math.abs((i+.5)/n-.5),y=Math.abs((j+.5)/n-.5);
+    const distance=Math.hypot(Math.max(0,x-.204),Math.max(0,y-.255));
+    const tyre=Math.hypot(x-.26,y-.225);
+    const v=Math.max(Math.exp(-76*distance*distance),Math.exp(-240*tyre*tyre));
+    data.set([255,255,255,Math.round(v*255)],(i+j*n)*4);
+  }
+  const map=new THREE.DataTexture(data,n,n);
+  map.magFilter=map.minFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  return map;
+}
