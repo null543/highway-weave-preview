@@ -1,0 +1,301 @@
+// The sky, the clouds and the rain.
+//
+// The sky is a single painted canvas mapped onto one big plane far down the
+// road: gradient, stars, sun or moon, and two hazy mountain ridges. It is
+// repainted only while the weather is changing, a few times a second, which is
+// far cheaper than a shader and never z-fights with anything.
+
+import * as THREE from 'three';
+import { cloudTexture } from './textures.js';
+
+const CANVAS_W = 512;
+const CANVAS_H = 256;
+// Where the world's horizon falls in the canvas — the plane is hung so that
+// world y = 0 sits at this row.
+const HORIZON_Y = 215;
+const CLOUD_COUNT = 12;
+const RAIN_COUNT = 240;
+const RAIN_Z_NEAR = -1.5;
+const RAIN_Z_SPAN = 32.5;
+const RAIN_Y_SPAN = 16;
+const RAIN_X_SPAN = 30;
+
+function makeRidge(count, seed) {
+  const points = [];
+  let s = seed;
+  const rnd = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+  for (let i = 0; i <= count; i++) points.push(rnd());
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < count; i++) {
+      points[i] = (points[i - 1] + points[i] * 2 + points[i + 1]) / 4;
+    }
+  }
+  return points;
+}
+
+function rgba(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+export class Sky {
+  constructor(root) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = CANVAS_W;
+    this.canvas.height = CANVAS_H;
+    this.ctx = this.canvas.getContext('2d');
+
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1000, 470),
+      new THREE.MeshBasicMaterial({ map: this.texture, fog: false })
+    );
+    plane.position.set(0, 160, -450);
+    root.add(plane);
+
+    this.ridgeFar = makeRidge(16, 7);
+    this.ridgeNear = makeRidge(13, 23);
+
+    this.stars = [];
+    let seed = 5;
+    const rnd = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+    for (let i = 0; i < 110; i++) {
+      this.stars.push({
+        x: rnd() * CANVAS_W,
+        y: rnd() * HORIZON_Y * 0.8,
+        r: 0.4 + rnd() * 1.1,
+        a: 0.35 + rnd() * 0.65
+      });
+    }
+
+    // Clouds: big soft planes hanging in front of the painted sky.
+    this.cloudMat = new THREE.MeshBasicMaterial({
+      map: cloudTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false
+    });
+    this.clouds = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      this.cloudMat,
+      CLOUD_COUNT
+    );
+    this.clouds.frustumCulled = false;
+    this.clouds.visible = false;
+    root.add(this.clouds);
+
+    this.cloudData = [];
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const h = 34 + rnd() * 44;
+      this.cloudData.push({
+        x: (rnd() - 0.5) * 1040,
+        y: 95 + rnd() * 190,
+        w: h * (2.4 + rnd() * 1.4),
+        h,
+        drift: 2 + rnd() * 5
+      });
+    }
+    this.dummy = new THREE.Object3D();
+
+    // Rain: short line segments streaming past the windscreen.
+    this.rainPositions = new Float32Array(RAIN_COUNT * 6);
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      const o = i * 6;
+      const x = (Math.random() - 0.5) * RAIN_X_SPAN;
+      const y = Math.random() * RAIN_Y_SPAN;
+      const z = -34 + Math.random() * RAIN_Z_SPAN;
+      this.rainPositions[o] = x;
+      this.rainPositions[o + 1] = y;
+      this.rainPositions[o + 2] = z;
+      this.rainPositions[o + 3] = x;
+      this.rainPositions[o + 4] = y;
+      this.rainPositions[o + 5] = z;
+    }
+    this.rainGeometry = new THREE.BufferGeometry();
+    this.rainGeometry.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+    this.rainMat = new THREE.LineBasicMaterial({
+      color: 0xd6e4ff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false
+    });
+    this.rain = new THREE.LineSegments(this.rainGeometry, this.rainMat);
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    root.add(this.rain);
+
+    this.redrawTimer = 0;
+  }
+
+  update(dt, speed, weather, camera, shelter=0) {
+    this.redrawTimer -= dt;
+    if (weather.dirty && this.redrawTimer <= 0) {
+      this.draw(weather.current);
+      weather.dirty = false;
+      this.redrawTimer = 0.12;
+    }
+
+    this.updateClouds(dt, weather.current);
+    this.updateRain(dt,speed,weather.current.rain*(1-shelter),camera);
+  }
+
+  draw(s) {
+    const g = this.ctx;
+    const top = `#${s.skyTop.getHexString()}`;
+    const hor = `#${s.skyHorizon.getHexString()}`;
+
+    const sky = g.createLinearGradient(0, 0, 0, HORIZON_Y);
+    sky.addColorStop(0, top);
+    sky.addColorStop(0.68, top);
+    sky.addColorStop(1, hor);
+    g.fillStyle = sky;
+    g.fillRect(0, 0, CANVAS_W, HORIZON_Y);
+
+    g.fillStyle = hor;
+    g.fillRect(0, HORIZON_Y, CANVAS_W, CANVAS_H - HORIZON_Y);
+
+    if (s.stars > 0.02) {
+      g.fillStyle = '#e6eeff';
+      for (const star of this.stars) {
+        g.globalAlpha = s.stars * star.a;
+        g.beginPath();
+        g.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+
+    // Sun: a disc with a wide glow that fades out as night comes in.
+    const sunX = CANVAS_W * 0.5 + s.sunU * CANVAS_W * 0.4;
+    const sunY = HORIZON_Y - s.sunV * 170;
+    const sunR = s.sunRadius * CANVAS_H;
+    const sunHex = `#${s.sunColor.getHexString()}`;
+
+    const glow = g.createRadialGradient(sunX, sunY, sunR * 0.3, sunX, sunY, sunR * 6.5);
+    glow.addColorStop(0, rgba(sunHex, 0.5 * (1 - s.night)));
+    glow.addColorStop(1, rgba(sunHex, 0));
+    g.fillStyle = glow;
+    g.fillRect(sunX - sunR * 7, sunY - sunR * 7, sunR * 14, sunR * 14);
+
+    g.fillStyle = sunHex;
+    g.beginPath();
+    g.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+    g.fill();
+
+    if (s.moon > 0.02) {
+      const mx = CANVAS_W * 0.74;
+      const my = HORIZON_Y - 150;
+      const moonGlow = g.createRadialGradient(mx, my, 4, mx, my, 74);
+      moonGlow.addColorStop(0, `rgba(210, 228, 255, ${0.35 * s.moon})`);
+      moonGlow.addColorStop(1, 'rgba(210, 228, 255, 0)');
+      g.fillStyle = moonGlow;
+      g.fillRect(mx - 84, my - 84, 168, 168);
+
+      g.globalAlpha = s.moon;
+      g.fillStyle = '#e8f0ff';
+      g.beginPath();
+      g.arc(mx, my, 17, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+    }
+
+    this.drawRidge(g, this.ridgeFar, 94, `#${s.mountainA.getHexString()}`, hor);
+    this.drawRidge(g, this.ridgeNear, 52, `#${s.mountainB.getHexString()}`, hor);
+
+    this.texture.needsUpdate = true;
+  }
+
+  drawRidge(g, points, maxHeight, colorHex, horizonHex) {
+    const n = points.length - 1;
+    g.beginPath();
+    g.moveTo(0, HORIZON_Y);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const x = t * CANVAS_W;
+      // Tapered to nothing at both edges so the ridge never ends in a wall.
+      const y = HORIZON_Y - points[i] * Math.sin(t * Math.PI) * maxHeight;
+      g.lineTo(x, y);
+    }
+    g.lineTo(CANVAS_W, HORIZON_Y);
+    g.closePath();
+
+    // Haze swallows the foot of every mountain.
+    const grad = g.createLinearGradient(0, HORIZON_Y - maxHeight, 0, HORIZON_Y);
+    grad.addColorStop(0, colorHex);
+    grad.addColorStop(0.86, horizonHex);
+    g.fillStyle = grad;
+    g.fill();
+  }
+
+  updateClouds(dt, s) {
+    const visible = s.clouds > 0.04;
+    this.clouds.visible = visible;
+    if (!visible) return;
+
+    this.cloudMat.opacity = Math.min(0.85, s.clouds * 0.8);
+    this.cloudMat.color.copy(s.cloudColor);
+
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const cloud = this.cloudData[i];
+      cloud.x += cloud.drift * dt;
+      if (cloud.x > 520) cloud.x -= 1040;
+
+      this.dummy.position.set(cloud.x, cloud.y, -425);
+      this.dummy.scale.set(cloud.w, cloud.h, 1);
+      this.dummy.updateMatrix();
+      this.clouds.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.clouds.instanceMatrix.needsUpdate = true;
+  }
+
+  updateRain(dt, speed, rain, camera) {
+    const active = rain > 0.03;
+    this.rain.visible = active;
+    if (!active) return;
+
+    this.rainMat.opacity = Math.min(0.6, rain * 0.6);
+    // Drops live in a box around the camera; the road supplies their motion.
+    this.rain.position.x = camera.position.x;
+
+    const pos = this.rainPositions;
+    const fall = 22;
+    const length = 0.35 + speed * 0.012;
+
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      const o = i * 6;
+      let x = pos[o];
+      let y = pos[o + 1];
+      let z = pos[o + 2];
+
+      y -= fall * dt;
+      z += speed * dt;
+
+      if (y < 0) {
+        y += RAIN_Y_SPAN;
+        x = (Math.random() - 0.5) * RAIN_X_SPAN;
+      }
+      if (z > RAIN_Z_NEAR) {
+        z -= RAIN_Z_SPAN;
+        x = (Math.random() - 0.5) * RAIN_X_SPAN;
+      }
+
+      pos[o] = x;
+      pos[o + 1] = y;
+      pos[o + 2] = z;
+      pos[o + 3] = x;
+      pos[o + 4] = y + length;
+      pos[o + 5] = z + length * 0.35;
+    }
+    this.rainGeometry.attributes.position.needsUpdate = true;
+  }
+}

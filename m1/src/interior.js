@@ -1,0 +1,179 @@
+import {createHood} from './hood.js';
+// The inside of the player's car, seen from the driver's seat.
+//
+// Everything is boxes and a few primitives, placed around the camera's eye
+// point: dashboard and instrument binnacle, steering wheel, A-pillars, roof,
+// mirror, door cards, the hood beyond the glass, and a pair of wipers. The eye
+// sits at (eyeX, eyeY, eyeZ) in this group's local space; the car faces -Z.
+
+import * as THREE from 'three';
+import { instrumentTexture } from './textures.js';
+
+export function createInterior() {
+  const group = new THREE.Group();
+
+  const mats = {
+    dash: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.82 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x242832, roughness: 0.5, metalness: 0.25 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x1a1c23, roughness: 0.95 }),
+    wheel: new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.68 }),
+    dials: new THREE.MeshBasicMaterial({ map: instrumentTexture() }),
+    wiper: new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.8 })
+  };
+
+  const part = (geometry, material, x, y, z) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+
+  // Dashboard: the body of it, then the padded top that the eye looks over.
+  part(box(1.66, 0.3, 0.45), mats.dash, 0, 0.78, -0.58);
+  part(box(1.62, 0.05, 0.5), mats.dash, 0, 0.945, -0.57);
+
+  // Instrument binnacle in front of the driver.
+  part(box(0.46, 0.12, 0.17), mats.dash, -0.3, 1.0, -0.7);
+  const dials = part(new THREE.PlaneGeometry(0.36, 0.13), mats.dials, -0.3, 0.995, -0.602);
+  dials.rotation.x = -0.35;
+
+  // Centre console and gear lever, down to the right of the seat.
+  part(box(0.24, 0.36, 1.1), mats.dash, 0.1, 0.58, 0.0);
+  part(box(0.26, 0.05, 0.5), mats.trim, 0.1, 0.78, -0.2);
+  const lever = part(new THREE.CylinderGeometry(0.018, 0.022, 0.16, 8), mats.trim, 0.1, 0.88, -0.18);
+  lever.rotation.x = 0.15;
+  part(new THREE.SphereGeometry(0.035, 10, 8), mats.trim, 0.1, 0.97, -0.19);
+
+  // Steering wheel: rim, spokes, hub. The whole group turns on its own Z.
+  const wheel = new THREE.Group();
+  wheel.position.set(-0.3, 0.9, -0.27);
+  wheel.rotation.x = -0.32;
+  group.add(wheel);
+
+  // Sculpted leather rim, with a continuous seam and a top centre marker.
+  const alloy = new THREE.MeshStandardMaterial({ color: 0x92969b, metalness: 0.42, roughness: 0.34 });
+  const thread = new THREE.MeshStandardMaterial({ color: 0xcf5835, emissive: 0x441505 });
+  const mount = (geometry, material, x = 0, y = 0, z = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    wheel.add(mesh);
+    return mesh;
+  };
+  const rimGeo = new THREE.TorusGeometry(0.18, 0.022, 16, 96);
+  const pos = rimGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    const angle = Math.atan2(y, x);
+    const grip = Math.exp(-Math.pow((angle - 0.32) / 0.18, 2)) +
+      Math.exp(-Math.pow((angle - Math.PI + 0.32) / 0.18, 2));
+    const inset = 0.013 * grip * Math.max(0, (0.18 - Math.hypot(x, y)) / 0.022);
+    pos.setXYZ(i, x - inset * Math.cos(angle), y - inset * Math.sin(angle) +
+      0.018 * Math.pow(Math.max(0, -Math.sin(angle)), 16), pos.getZ(i));
+  }
+  rimGeo.computeVertexNormals();
+  const leather = document.createElement('canvas');
+  leather.width = 512;
+  leather.height = 64;
+  const ctx = leather.getContext('2d');
+  ctx.fillStyle = '#292a2c';
+  ctx.fillRect(0, 0, 512, 64);
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = i % 2 ? '#ffffff12' : '#00000045';
+    ctx.fillRect(Math.random() * 512, Math.random() * 64, 1, 1);
+  }
+  for (let y = 3; y < 64; y += 6) {
+    for (let x = 0; x < 512; x += 6) {
+      if (Math.abs(Math.cos(x * Math.PI / 256)) < 0.79) continue;
+      ctx.fillStyle = '#101114';
+      ctx.fillRect(x + (y % 12 === 3 ? 3 : 0), y, 2, 2);
+    }
+  }
+  ctx.fillStyle = '#d86d42';
+  for (let x = 0; x < 512; x += 8) ctx.fillRect(x, 23, 5, 1);
+  ctx.fillRect(124, 0, 8, 64);
+  const skin = new THREE.CanvasTexture(leather);
+  skin.colorSpace = THREE.SRGBColorSpace;
+  mount(rimGeo, new THREE.MeshStandardMaterial({ map: skin, roughness: 0.64 }));
+
+  const blade = new THREE.Shape();
+  blade.moveTo(0.03, 0.017);
+  blade.lineTo(0.17, 0.027);
+  blade.lineTo(0.17, -0.012);
+  blade.quadraticCurveTo(0.10, -0.018, 0.035, -0.044);
+  blade.closePath();
+  const spokeGeo = new THREE.ExtrudeGeometry(blade, { depth: 0.014, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 3 });
+  const button = box(0.027, 0.011, 0.006);
+  for (const side of [-1, 1]) {
+    mount(spokeGeo, mats.trim, 0, 0, -0.008).scale.x = side;
+    mount(box(0.105, 0.004, 0.006), alloy, side * 0.105, -0.019, 0.011).rotation.z = side * 0.18;
+    for (const y of [-0.005, 0.01]) mount(button, mats.wheel, side * 0.112, y, 0.013);
+    mount(box(0.012, 0.113, 0.014), alloy, side * 0.032, -0.103).rotation.z = -side * 0.22;
+  }
+  mount(new THREE.SphereGeometry(1, 40, 20), mats.wheel, 0, -0.006, 0.006).scale.set(0.079, 0.068, 0.032);
+  mount(new THREE.TorusGeometry(0.019, 0.0016, 8, 40), alloy, 0, 0, 0.037);
+  for (const x of [-0.006, 0, 0.006]) mount(box(0.003, 0.014, 0.002), thread, x, 0, 0.039).rotation.z = -0.35;
+
+  // Rounded instrument brow and recessed centre vents.
+  const brow = part(new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), mats.dash, -0.3, 0.968, -0.66);
+  brow.scale.set(0.275, 0.117, 0.17);
+  brow.scale.z = 0.13;
+  dials.position.set(-0.3, 1.005, -0.501);
+  part(box(0.32, 0.069, 0.022), mats.wiper, 0.105, 0.888, -0.346);
+  for (let i = 0; i < 5; i++) part(box(0.31, 0.004, 0.013), mats.trim, 0.105, 0.864 + i * 0.012, -0.33);
+  part(box(0.009, 0.064, 0.017), alloy, 0.105, 0.888, -0.327);
+  part(box(1.58, 0.004, 0.008), thread, 0, 0.931, -0.319);
+
+  // A-pillars framing the windscreen.
+  const pillar = (side) => {
+    const mesh = new THREE.Mesh(box(0.075, 0.68, 0.1), mats.roof);
+    mesh.position.set(side * 0.74, 1.225, -0.59);
+    mesh.rotation.x = 0.6;
+    mesh.rotation.z = side * 0.215;
+    group.add(mesh);
+  };
+  pillar(-1);
+  pillar(1);
+
+  // Roof, header above the glass.
+  part(box(1.7, 0.1, 0.2), mats.roof, 0, 1.56, -0.46);
+  part(box(1.7, 0.07, 1.9), mats.roof, 0, 1.6, 0.35);
+
+  // Door cards and sills along both sides.
+  for (const side of [-1, 1]) {
+    part(box(0.05, 0.5, 1.7), mats.dash, side * 0.87, 0.72, 0.25);
+    part(box(0.08, 0.05, 1.7), mats.trim, side * 0.85, 0.99, 0.25);
+  }
+
+  const hood=createHood();
+  group.add(hood);
+  part(box(1.72,.07,.14),mats.dash,0,.93,-.86);
+
+  function wiper(x){
+    const mount=new THREE.Group(),arm=new THREE.Group();
+    mount.position.set(x,.974,-.844);
+    mount.rotation.x=.58;
+    mount.add(arm);
+    group.add(mount);
+    arm.rotation.z=.035;
+    const link=new THREE.Mesh(box(.35,.009,.012),mats.trim);
+    link.position.set(.175,.004,0);
+    const blade=new THREE.Mesh(box(.49,.013,.012),mats.wiper);
+    blade.position.set(.36,.014,-.006);
+    arm.add(link,blade);
+    return arm;
+  }
+  const wiperL=wiper(-.61),wiperR=wiper(.105);
+
+  return {
+    hood,
+    group,
+    wheel,
+    wiperL,
+    wiperR,
+    eyeX: -.3,
+    eyeY: 1.21,
+    eyeZ: .1
+  };
+}

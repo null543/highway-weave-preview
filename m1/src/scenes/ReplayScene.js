@@ -1,0 +1,248 @@
+import * as THREE from 'three';
+import {Scene} from '../scene.js';
+import {clearHUD,addButton} from '../hud.js';
+import {el,pillButton} from '../ui.js';
+import {Keys} from '../keys.js';
+import {motor,impactSound} from '../sound.js';
+
+const {clamp,lerp,smoothstep}=THREE.MathUtils;
+
+export class ReplayScene extends Scene {
+  constructor(game,run){
+    super(game);
+    this.run=run;
+    this.root=run.root;
+    this.frames=run.recorder.frames;
+    this.impact=run.recorder.impact;
+    this.startTime=this.frames[0].t;
+    this.endTime=this.frames.at(-1).t;
+    this.road=run.cockpit.highway;
+  }
+
+  create(){
+    const run=this.run;
+    run.cockpit.cabin.visible=false;
+    run.streaks.visible=false;
+    this.leader=run.leader?.group;
+    this.player=run.chase.car;
+    this.player.visible=true;
+    this.tail=run.chase.tail;
+    const hit=this.frames.find(f=>f.t===this.impact);
+    // Pick the open side of the road once. Crossing the centre line should
+    // never cause an abrupt reversal of the tracking shot.
+    this.side=hit.px>0?-1:1;
+    this.contact=run.struck===run.leader ? hit.leader : hit.cars[run.traffic.indexOf(run.struck)];
+    if(this.contact && !run.contactEnd)this.side=Math.sign(this.contact.x-hit.px)||this.side;
+    // Plan a high pass over vans and trucks in the foreground. Knowing the
+    // recorded trajectory lets the camera lift before a roof enters the shot.
+    this.obstacles=[];
+    for(const frame of this.frames){
+      let height=0;
+      frame.cars.forEach((car,i)=>{
+        if(!car || car.d>0 || car.d<-11 || Math.abs(car.x-frame.px)>4.4)return;
+        const kind=run.traffic[i].kind;
+        height=Math.max(height,kind==='truck'?2.35:kind==='van'?.94:.36);
+      });
+      if(height)this.obstacles.push({t:frame.t,height});
+    }
+    this.makeSparks();
+    this.keys=new Keys();
+    this.keys.onPress(['Escape','Space','Enter','KeyP'],()=>this.finish());
+    this.keys.onPress(['KeyR'],()=>this.restart());
+    this.hide=()=>{if(document.hidden)motor(0);};
+    document.addEventListener('visibilitychange',this.hide);
+    this.play();
+  }
+
+  play(){
+    clearHUD();
+    this.done=false;
+    this.time=this.startTime;
+    this.index=0;
+    this.lastScroll=this.frames[0].scroll;
+    this.trackX=this.frames[0].px;
+    this.yaw=0;
+    this.run.cockpit.sky.redrawTimer=0;
+    this.hud=el('div','film');
+    this.speedLabel=el('span','film-speed');
+    this.rateLabel=el('span','film-rate');
+    this.progress=el('div','film-progress');
+    const tag=el('div','film-tag','ПОВТОР');
+    const bar=el('div','film-track');
+    bar.append(this.progress);
+    this.hud.append(tag,this.speedLabel,this.rateLabel,bar);
+    document.getElementById('hud').append(this.hud);
+    addButton({icon:'skip-forward',label:'Пропустить повтор',
+      onPress:()=>this.finish(),style:{position:'absolute',
+        right:'calc(env(safe-area-inset-right) + 18px)',
+        bottom:'calc(env(safe-area-inset-bottom) + 26px)'}});
+    this.update(0);
+  }
+
+  update(dt){
+    if(this.done)return;
+    const before=this.impact-this.time;
+    const rate=.32+.68*smoothstep(before,.12,1.15)+.43*smoothstep(-before,.08,.42);
+    const step=Math.min(this.endTime-this.time,dt*rate);
+    this.time+=step;
+    const frames=this.frames;
+    while(this.index+1<frames.length && frames[this.index+1].t<=this.time)this.index++;
+    const a=frames[this.index], b=frames[this.index+1]||a;
+    const t=a===b?0:(this.time-a.t)/(b.t-a.t);
+    const speed=lerp(a.speed,b.speed,t);
+    const px=lerp(a.px,b.px,t);
+    const scroll=lerp(a.scroll,b.scroll,t);
+    const travel=scroll-this.lastScroll;
+    this.lastScroll=scroll;
+    const age=this.time-this.impact;
+    const {weather,ambient,sunLight,sky,beam,beamMat}=this.run.cockpit;
+    weather.playback(a.sky,b.sky,t);
+    weather.apply(this.root,ambient,sunLight);
+    this.road.clock=this.time;
+    this.road.update(1,scroll-this.road.scroll,weather);
+    this.run.cockpit.tunnelLight();
+    beam.position.set(this.road.xAt(13)+px*.8,.06,-13);
+    beamMat.opacity=Math.min(.6,.08+.38*this.road.tunnel+.42*weather.current.night+.3*(1-Math.min(1,weather.current.fogFar/320)));
+
+    const impulse=age>0?Math.exp(-age*8)*Math.sin(22*age):0;
+    this.yaw=lerp(a.yaw,b.yaw,t);
+    this.run.chase.exhaustLight(lerp(a.boost,b.boost,t),lerp(a.flash,b.flash,t),this.time);
+    this.player.position.set(this.road.xAt(0)+px,.04*Math.abs(impulse),0);
+    this.player.rotation.set(0,-Math.atan(this.road.slopeAt(0))-this.yaw,0);
+    this.player.suspend(lerp(a.roll,b.roll,t)+.024*impulse*this.side,
+      lerp(a.pitch,b.pitch,t)-.045*impulse,lerp(a.steer,b.steer,t));
+    this.player.rollWheels(travel);
+    this.player.getObjectByName('brake').visible=age>=0;
+    this.tail.opacity=age>=0?.96:.44+.19*weather.current.wet;
+
+    this.run.traffic.forEach((car,i)=>this.pose(car.group,a.cars[i],b.cars[i],t,travel,step));
+    if(this.leader){
+      this.pose(this.leader,a.leader,b.leader,t,travel,step);
+      this.leader.getObjectByName('brake').visible=a.leader.brake;
+      this.run.leader.glow.opacity=lerp(a.leader.glow,b.leader.glow,t);
+      for(const light of this.run.indicators.left)light.visible=a.leader.signal===-1;
+      for(const light of this.run.indicators.right)light.visible=a.leader.signal===1;
+    }
+    this.props(this.run.coins,a.coins,b.coins,t);
+    this.props(this.run.pads,a.pads,b.pads,t);
+    this.cameraShot(px,age,step,impulse);
+    this.run.spray.update(this.run,this.time,this.player);
+    sky.rain.position.z=this.game.camera.position.z;
+    sky.update(step,speed,weather,this.game.camera,this.road.tunnel);
+    this.drawSparks(age,px);
+    if(age>=0 && age<step)impactSound();
+    const fraction=(this.time-this.startTime)/Math.max(.001,this.endTime-this.startTime);
+    this.progress.style.transform='scaleX('+fraction+')';
+    this.speedLabel.textContent=Math.round(speed*3.6)+' км/ч';
+    this.rateLabel.textContent=rate<.92?rate.toFixed(2)+'×':'';
+    motor(document.hidden?0:{speed,rpm:lerp(a.rpm,b.rpm,t),gear:a.gear,shift:lerp(a.shift,b.shift,t),
+      rate:.42+.58*rate,boost:lerp(a.boost,b.boost,t),wet:weather.current.wet,
+      scroll,tunnel:this.road.tunnel,cover:this.road.cover,wake:a.wake,passing:Math.abs(impulse),throttle:age<0?1:0});
+    if(this.time>=this.endTime-1e-6)this.finish();
+  }
+
+  pose(group,a,b,t,travel,step){
+    group.visible=!!a;
+    if(!a)return;
+    group.signal?.(a.turn||0);
+    group.brake?.(!!a.brake);
+    // A pool slot can be reused for a different car hundreds of metres away.
+    if(!b || Math.abs(b.d-a.d)>20)b=a;
+    const d=lerp(a.d,b.d,t);
+    group.position.set(this.road.xAt(d)+lerp(a.x,b.x,t),lerp(a.y,b.y,t),-d);
+    group.rotation.set(0,-Math.atan(this.road.slopeAt(d))-lerp(a.yaw,b.yaw,t),group.suspend?0:lerp(a.roll,b.roll,t));
+    if(group.suspend)group.suspend(lerp(a.roll,b.roll,t),lerp(a.pitch,b.pitch,t),lerp(a.steer,b.steer,t));
+    if(d<32){
+      const seconds=(this.frames[this.index+1]?.t-this.frames[this.index].t)||1;
+      group.rollWheels(travel+step*(b.d-a.d)/seconds);
+    }
+  }
+
+  props(pool,first,last,t){
+    pool.forEach((item,i)=>{
+      const mesh=item.group||item.mesh, a=first[i], b=last[i]||a;
+      mesh.visible=!!a;
+      if(!a)return;
+      const d=lerp(a[1],b[1],t);
+      mesh.position.x=this.road.xAt(d)+a[0];
+      mesh.position.z=-d;
+      mesh.rotation.y=item.group?lerp(a[2],b[2],t):-Math.atan(this.road.slopeAt(d));
+    });
+  }
+
+  cameraShot(px,age,step,impulse){
+    const cam=this.game.camera;
+    const tall=clamp((1.1-cam.aspect)/.68,0,1);
+    // Low pursuit gradually rises to reveal the other car and point of impact.
+    const lift=smoothstep(age,-2.45,.32);
+    const sweep=smoothstep(age,-3.9,.45);
+    this.trackX+=(px-this.trackX)*-Math.expm1(-6.8*step);
+    const offset=this.side*lerp(.38,3.85-1.42*tall,sweep);
+    const back=lerp(7.6,6.45,lift)+tall*1.6;
+    const lateral=clamp(this.trackX+offset,-4.75,4.75);
+    let rise=0;
+    for(const obstacle of this.obstacles){
+      const blend=1-smoothstep(Math.abs(this.time-obstacle.t),.09,.92);
+      rise=Math.max(rise,obstacle.height*blend);
+    }
+    const height=lerp(2.05,4.5,lift)+.36*tall+rise*(1-.65*lift);
+    cam.position.set(this.road.xAt(-back)+lateral,Math.min(5.58,height+.085*impulse),back);
+    const look=lerp(3.55,1.34,lift);
+    cam.lookAt(this.road.xAt(look)+lerp(this.trackX,px,.78),1.04-.32*lift+.04*impulse,-look);
+    cam.rotation.z+=.011*this.side*impulse;
+    cam.fov=53+25*tall-4*sweep+rise*1.6;
+    cam.updateProjectionMatrix();
+  }
+
+  makeSparks(){
+    const geo=new THREE.BufferGeometry();
+    this.points=new THREE.BufferAttribute(new Float32Array(36*6),3);
+    geo.setAttribute('position',this.points);
+    this.sparks=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({
+      color:0xffc364,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+    this.sparks.frustumCulled=false;
+    this.root.add(this.sparks);
+  }
+
+  drawSparks(age,px){
+    this.sparks.visible=!!this.contact && age>=0 && age<.4;
+    if(!this.sparks.visible)return;
+    const d=clamp(this.contact.d,-2.05,2.05);
+    this.sparks.position.set(this.road.xAt(d)+lerp(px,this.contact.x,.5),.44,-d);
+    this.sparks.material.opacity=1-smoothstep(age,.08,.4);
+    for(let i=0;i<36;i++){
+      const vx=Math.sin(i*9.2)*7, vy=1+3*Math.abs(Math.cos(i*5));
+      for(let j=0;j<2;j++){
+        const t=Math.max(0,age-.025*j);
+        this.points.setXYZ(i*2+j,vx*t,vy*t-5*t*t,t*(3+i%9));
+      }
+    }
+    this.points.needsUpdate=true;
+  }
+
+  finish(){
+    if(this.done)return;
+    this.done=true;
+    motor(0);
+    clearHUD();
+    const run=this.run;
+    const card=el('div','overlay film-end');
+    card.append(el('div','overlay-title','АВАРИЯ'),
+      el('div','overlay-score',String(run.score())),
+      el('div','overlay-sub','РЕКОРД · '+run.best),
+      el('div','overlay-sub',this.leader?'ОБГОНОВ БОТА · '+run.passes:'МОНЕТЫ · '+run.coinCount+'   /   СЕРИЯ ×'+run.topCombo),
+      pillButton('rotate-ccw','ЗАНОВО',()=>this.restart()),
+      pillButton('play','ПОВТОР',()=>this.play()),
+      pillButton('house','В МЕНЮ',()=>this.game.start(this.game.menu)));
+    document.getElementById('hud').append(card);
+  }
+
+  restart(){ this.game.start(this.run.mode); }
+  resize(){ if(!this.done)this.update(0); }
+  dispose(){
+    motor(0);
+    document.removeEventListener('visibilitychange',this.hide);
+    this.keys.dispose();
+    clearHUD();
+  }
+}
