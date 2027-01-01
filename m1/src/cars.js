@@ -181,6 +181,10 @@ function build(kind,env) {
     if(!van&&!wagon)box(0xff2734,0,.83,rear+.026,1.48,sport?.047:.021,.02,true);
     box(steel,0,.731,rear+.04,.106,.042,.018);
     if(van) box(black,0,1.8,2.04,1.66,.057,.2);
+    if(kind==='cargo'){
+      box(black,0,1.94,-.55,.92,.035,.22);
+      for(const side of [-1,1])box(0xffa620,side*.26,1.955,-.55,.34,.048,.16,true);
+    }
     for(const s of [-1,1]) {
       for(const z of [-.045,.726]) box(steel,s*(w-.009),.84,z,.035,.034,.17);
       if(van||wagon){

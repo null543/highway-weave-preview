@@ -5,7 +5,7 @@ import {Ride} from '../ride.js';
 import {hasNewUnlock,profile} from '../profile.js';
 import {GarageScene} from './GarageScene.js';
 import {openDaily} from './DailyScene.js';
-import {openModes} from './ModesScene.js';
+import {openModes,openProfile} from './ModesScene.js';
 import {openDuo} from '../duo.js';
 import {Scene} from '../scene.js';
 import {clearHUD} from '../hud.js';
@@ -65,8 +65,15 @@ export class MenuScene extends Scene {
     const tools=menu.querySelector('.tools');
     const best=el('div','record');
     best.append(icon('trophy'),el('span','',String(loadBest()).padStart(6,'0')));
-    best.title='Рекорд в одиночном заезде';
-    tools.append(best,soundButton());
+    best.title='Лицензия водителя и рекорды';
+    best.style.cursor='pointer';
+    best.onclick=()=>openProfile();
+    const profileBtn=el('button','tool');
+    profileBtn.setAttribute('aria-label','Лицензия водителя');
+    profileBtn.title='Лицензия водителя';
+    profileBtn.append(icon('award'));
+    profileBtn.onclick=()=>openProfile();
+    tools.append(best,profileBtn,soundButton());
     if(document.fullscreenEnabled){
       const fs=el('button','tool');
       fs.setAttribute('aria-label','Полный экран');

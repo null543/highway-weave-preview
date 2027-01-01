@@ -5,7 +5,7 @@ import { LANES } from '../highway.js';
 import { Ride } from '../ride.js';
 import { softDiscTexture } from '../textures.js';
 import { el, loadBest, saveBest } from '../ui.js';
-import { profile, recordRun } from '../profile.js';
+import { profile, recordRun, challenges, rankProgress } from '../profile.js';
 import { unlock, motor, effect } from '../sound.js';
 import { haptic } from '../haptics.js';
 import { iconDataURI } from '../icons.js';
@@ -293,11 +293,119 @@ export class CruiseScene extends DriveScene {
 }
 
 const BOSSES = [
-  { name: 'R34 NIGHT', color: 0x1e62ff, pace: 48, maxPace: 62 },
-  { name: 'RX-7 APEX', color: 0xff2d55, pace: 52, maxPace: 66 },
-  { name: 'DEVIL Z', color: 0x16388a, pace: 56, maxPace: 70 },
-  { name: 'WANGAN GHOST', color: 0xf4f8ff, pace: 60, maxPace: 74 }
+  { name: 'R34 NIGHT', color: 0x1e62ff, delta: -0.6 },
+  { name: 'RX-7 APEX', color: 0xff2d55, delta: 0.2 },
+  { name: 'DEVIL Z', color: 0x16388a, delta: 1.0 },
+  { name: 'WANGAN GHOST', color: 0xf4f8ff, delta: 1.8 }
 ];
+
+function laneClearance(traffic, car, laneX) {
+  let minGap = 999;
+  let aheadSpeed = Infinity;
+  for (const c of traffic) {
+    if (!c.active || c.smashed) continue;
+    if (Math.abs(c.lateral - laneX) < 1.85 && c.d > car.d - 4 && c.d < car.d + 56) {
+      const gap = c.d - car.d;
+      if (gap < minGap) {
+        minGap = gap;
+        aheadSpeed = c.worldSpeed ?? 22;
+      }
+    }
+  }
+  return { minGap, aheadSpeed };
+}
+
+function laneSideClear(traffic, car, laneX, playerX) {
+  for (const c of traffic) {
+    if (!c.active || c.smashed) continue;
+    if (Math.abs(c.lateral - laneX) < 1.95 && Math.abs(c.d - car.d) < 7.5) return false;
+  }
+  if (Math.abs(car.d) < 5.5 && Math.abs(laneX - playerX) < 1.95) return false;
+  return true;
+}
+
+// Smooth adjacent-lane S-curve AI with braking hysteresis & damped yaw.
+function stepRivalCar(car, { traffic, playerX, playerSpeed, targetSpeed, road, dt, huntPlayer = false }) {
+  if (car.lane === undefined) {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < LANES.length; i++) {
+      const dist = Math.abs(LANES[i] - car.lateral);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    }
+    car.lane = best;
+    car.fromX = car.lateral;
+    car.toX = car.lateral;
+    car.shiftT = 1;
+    car.shiftDur = 1.05;
+    car.laneCooldown = 0;
+    car.rate = 0;
+    car.yaw = 0;
+    car.braking = false;
+  }
+
+  const curInfo = laneClearance(traffic, car, LANES[car.lane]);
+  let desiredSpeed = targetSpeed;
+  if (curInfo.minGap < 22) {
+    desiredSpeed = Math.min(desiredSpeed, Math.max(18, curInfo.aheadSpeed + 1.5));
+    car.braking = true;
+  } else {
+    car.braking = false;
+  }
+
+  const targetRate = THREE.MathUtils.clamp(desiredSpeed - playerSpeed, -11, 9);
+  car.rate += THREE.MathUtils.clamp(targetRate - car.rate, -dt * 9, dt * 9);
+  car.d = THREE.MathUtils.clamp(car.d + car.rate * dt, -26, 30);
+
+  car.laneCooldown = Math.max(0, car.laneCooldown - dt);
+  if (car.shiftT >= 1 && car.laneCooldown <= 0) {
+    let nextLane = car.lane;
+    if (curInfo.minGap < 34) {
+      let bestGap = curInfo.minGap + 9;
+      for (const step of [-1, 1]) {
+        const idx = car.lane + step;
+        if (idx < 0 || idx >= LANES.length) continue;
+        if (!laneSideClear(traffic, car, LANES[idx], playerX)) continue;
+        const info = laneClearance(traffic, car, LANES[idx]);
+        if (info.minGap > bestGap) {
+          bestGap = info.minGap;
+          nextLane = idx;
+        }
+      }
+    } else if (huntPlayer && curInfo.minGap > 42 && Math.abs(LANES[car.lane] - playerX) > 2.2) {
+      const dir = playerX > LANES[car.lane] ? 1 : -1;
+      const idx = car.lane + dir;
+      if (idx >= 0 && idx < LANES.length && laneSideClear(traffic, car, LANES[idx], playerX)) {
+        const info = laneClearance(traffic, car, LANES[idx]);
+        if (info.minGap > 36) nextLane = idx;
+      }
+    }
+    if (nextLane !== car.lane) {
+      car.lane = nextLane;
+      car.fromX = car.lateral;
+      car.toX = LANES[nextLane];
+      car.shiftT = 0;
+      car.shiftDur = 0.95;
+      car.laneCooldown = 0.75;
+    }
+  }
+
+  const prevX = car.lateral;
+  if (car.shiftT < 1) {
+    car.shiftT = Math.min(1, car.shiftT + dt / car.shiftDur);
+    const u = car.shiftT;
+    const s = u * u * u * (10 + u * (6 * u - 15));
+    car.lateral = THREE.MathUtils.lerp(car.fromX, car.toX, s);
+  }
+
+  const speed = Math.max(12, playerSpeed + car.rate);
+  car.worldSpeed = speed;
+  const vx = (car.lateral - prevX) / Math.max(dt, 0.001);
+  const targetYaw = THREE.MathUtils.clamp(Math.atan2(vx, Math.max(16, speed)), -0.16, 0.16);
+  car.yaw += (targetYaw - car.yaw) * -Math.expm1(-10 * dt);
+  car.ride.update(dt, vx, speed, road, car.d);
+  return speed;
+}
 
 // Mode 4: Wangan Duel (1v1 Midnight boss pursuit with classic SP bars).
 export class DuelScene extends DriveScene {
@@ -314,6 +422,7 @@ export class DuelScene extends DriveScene {
     this.flow = new WeaveTraffic(Math.random, Math.max(1, this.game.density ?? 1));
     this.spawn();
     this.stage = 0;
+    this.stageTime = 0;
     this.wins = 0;
     this.playerSP = 100;
     this.bossSP = 100;
@@ -324,7 +433,7 @@ export class DuelScene extends DriveScene {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      opacity: 0.72
+      opacity: 0.55
     });
     for (const side of [-1, 1]) {
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.56), tailGlow);
@@ -334,14 +443,14 @@ export class DuelScene extends DriveScene {
     this.root.add(bossGroup);
     this.boss = {
       group: bossGroup,
+      tailGlow,
       kind: 'coupe',
-      d: 14,
+      d: 10,
       lateral: LANES[2],
-      targetX: LANES[2],
       yaw: 0,
       ride: new Ride()
     };
-    this.duelHud = el('div', 'duel-hud');
+    this.duelHud = el('div', 'hud-text duel-hud');
     this.duelTitle = el('div', 'duel-title');
     const bars = el('div', 'duel-bars');
     const youWrap = el('div', 'duel-bar');
@@ -372,50 +481,47 @@ export class DuelScene extends DriveScene {
 
   spawnCoins() {}
 
+  closePass(x, side, gap = Infinity) {
+    super.closePass(x, side, gap);
+    this.addTurbo(0.06);
+    this.bossSP = Math.max(0, this.bossSP - 4);
+  }
+
   update(dt) {
     if (this.state === 'result') return;
     super.update(dt);
     if (this.state !== 'playing') return;
 
+    this.stageTime += dt;
     const boss = this.boss;
     const cfg = BOSSES[this.stage % BOSSES.length];
-    const rawTarget = cfg.pace + (cfg.maxPace - cfg.pace) * (0.5 + 0.5 * Math.sin(this.time * 0.45));
-    const bossSpeed = THREE.MathUtils.clamp(rawTarget, this.speed - 11, this.speed + 9);
-    boss.worldSpeed = bossSpeed;
-    boss.d = THREE.MathUtils.clamp(boss.d + (bossSpeed - this.speed) * dt, -26, 36);
-
-    // Choose the safest open lane ahead of the boss.
-    let bestLane = boss.targetX;
-    let bestClear = -1;
-    for (const laneX of LANES) {
-      let minGap = 999;
-      for (const c of this.traffic) {
-        if (!c.active || c.smashed) continue;
-        if (Math.abs(c.lateral - laneX) < 1.9 && c.d > boss.d - 4 && c.d < boss.d + 46) {
-          minGap = Math.min(minGap, c.d - boss.d);
-        }
-      }
-      if (minGap > bestClear) {
-        bestClear = minGap;
-        bestLane = laneX;
-      }
-    }
-    boss.targetX = bestLane;
-    const prevX = boss.lateral;
-    boss.lateral += (boss.targetX - boss.lateral) * -Math.expm1(-5.5 * dt);
-    const vx = (boss.lateral - prevX) / Math.max(dt, 0.001);
-    boss.yaw = THREE.MathUtils.clamp(Math.atan2(vx, Math.max(16, bossSpeed)), -0.18, 0.18);
-    boss.ride.update(dt, vx, bossSpeed, this.cockpit.highway, boss.d);
+    const targetSpeed = this.baseSpeed + cfg.delta + Math.sin(this.time * 0.5) * 1.8;
+    const bossSpeed = stepRivalCar(boss, {
+      traffic: this.traffic,
+      playerX: this.playerX,
+      playerSpeed: this.speed,
+      targetSpeed,
+      road: this.cockpit.highway,
+      dt
+    });
     this.placeTrafficCar(boss);
     boss.group.rotation.y -= boss.yaw;
     boss.group.rollWheels(bossSpeed * dt);
     boss.group.suspend(boss.ride.roll, boss.ride.pitch, boss.ride.steer);
+    const brakeMesh = boss.group.getObjectByName('brake');
+    if (brakeMesh) brakeMesh.visible = !!boss.braking;
+    if (boss.tailGlow) boss.tailGlow.opacity = boss.braking ? 0.96 : 0.55;
 
-    // SP bars: ahead drains boss, falling far behind drains player.
-    if (boss.d < -1.5) {
-      this.bossSP = Math.max(0, this.bossSP - (9 + Math.min(18, (-boss.d) * 0.9)) * dt);
-    } else if (boss.d > 19) {
-      this.playerSP = Math.max(0, this.playerSP - (6 + (boss.d - 19) * 0.7) * dt);
+    // Slipstream behind the rival charges nitro to set up an overtake.
+    if (boss.d > 3 && boss.d < 22 && Math.abs(boss.lateral - this.playerX) < 1.9) {
+      this.addTurbo(0.14 * dt);
+    }
+
+    // Fair SP bars: ahead drains boss, far behind drains player only after opening grace period.
+    if (boss.d < -1.0) {
+      this.bossSP = Math.max(0, this.bossSP - (10 + Math.min(18, (-boss.d) * 0.95)) * dt);
+    } else if (this.stageTime > 4 && boss.d > 22) {
+      this.playerSP = Math.max(0, this.playerSP - (4.5 + (boss.d - 22) * 0.5) * dt);
     }
     if (this.youFill) this.youFill.style.width = `${Math.round(this.playerSP)}%`;
     if (this.bossFill) this.bossFill.style.width = `${Math.round(this.bossSP)}%`;
@@ -424,11 +530,15 @@ export class DuelScene extends DriveScene {
     if (this.bossSP <= 0) {
       this.wins++;
       this.stage++;
+      this.stageTime = 0;
       const reward = 500 * this.wins;
       this.bonus += reward;
       this.playerSP = Math.min(100, this.playerSP + 35);
       this.bossSP = 100;
-      boss.d = 18;
+      boss.d = 12;
+      boss.rate = 0;
+      boss.shiftT = 1;
+      boss.fromX = boss.toX = boss.lateral;
       this.applyBoss(this.stage);
       this.addTurbo(0.5);
       haptic('charge');
@@ -517,7 +627,7 @@ export class SpeedTrapScene extends DriveScene {
   get arcade() { return true; }
 
   targetKmh() {
-    return Math.min(310, 185 + this.trapIndex * 18);
+    return Math.min(310, 175 + this.trapIndex * 18);
   }
 
   create() {
@@ -535,7 +645,7 @@ export class SpeedTrapScene extends DriveScene {
     this.strikes = 0;
     this.peakTrapKmh = 0;
     this.cameraGate = makeRadarGate(this.root);
-    this.flashOverlay = el('div', 'camera-flash');
+    this.flashOverlay = el('div', 'hud-text camera-flash');
     document.getElementById('hud').append(this.flashOverlay);
     this.best = loadBest(this.recordKey);
     this.bestEl.textContent = 'РАДАР · ' + this.best;
@@ -622,6 +732,238 @@ export class SpeedTrapScene extends DriveScene {
   }
 }
 
+function makePatcar(kit) {
+  const group = kit.make('sedan', 0);
+  const paint = group.getObjectByName('paint');
+  if (paint) {
+    paint.material.color.setHex(0xf2f5fa);
+    paint.material.emissive.setHex(0x1e222b);
+  }
+  const host = group.shell || group;
+  const blackMat = new THREE.MeshBasicMaterial({ color: 0x0e1118 });
+  // Japanese Keishicho (警視庁) lower side stripe & black nose accent.
+  for (const side of [-1, 1]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.34, 3.65), blackMat);
+    stripe.position.set(side * 0.92, 0.44, 0.02);
+    host.add(stripe);
+  }
+  const hoodNose = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.06, 0.72), blackMat);
+  hoodNose.position.set(0, 0.89, -1.68);
+  host.add(hoodNose);
+  // Roof lightbar base + alternating red/blue pods + additive halos.
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 0.24), blackMat);
+  bar.position.set(0, 1.50, -0.18);
+  host.add(bar);
+  const redDome = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.09, 0.20),
+    new THREE.MeshBasicMaterial({ color: 0xff2233, toneMapped: false })
+  );
+  redDome.position.set(-0.30, 1.55, -0.18);
+  const blueDome = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.09, 0.20),
+    new THREE.MeshBasicMaterial({ color: 0x2277ff, toneMapped: false })
+  );
+  blueDome.position.set(0.30, 1.55, -0.18);
+  const redGlowMat = new THREE.MeshBasicMaterial({
+    map: softDiscTexture(),
+    color: 0xff2233,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const blueGlowMat = new THREE.MeshBasicMaterial({
+    map: softDiscTexture(),
+    color: 0x2277ff,
+    transparent: true,
+    opacity: 0.15,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const redGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), redGlowMat);
+  redGlow.position.set(-0.34, 1.62, -0.02);
+  const blueGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), blueGlowMat);
+  blueGlow.position.set(0.34, 1.62, -0.02);
+  const redGlowBack = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), redGlowMat);
+  redGlowBack.position.set(-0.34, 1.62, -0.34);
+  redGlowBack.rotation.y = Math.PI;
+  const blueGlowBack = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), blueGlowMat);
+  blueGlowBack.position.set(0.34, 1.62, -0.34);
+  blueGlowBack.rotation.y = Math.PI;
+  host.add(redDome, blueDome, redGlow, blueGlow, redGlowBack, blueGlowBack);
+  group.lightbar = { redGlowMat, blueGlowMat, redDome, blueDome };
+  return group;
+}
+
+// Mode 6: Night Pursuit (evade Tokyo expressway 警視庁 Patcar across Heat 1-5).
+export class PursuitScene extends DriveScene {
+  get arcade() { return true; }
+  get canSmash() { return false; }
+
+  constructor(game) {
+    super(game);
+    if ((game.weather ?? -1) < 0) this.fixedWeather = 4;
+  }
+
+  create() {
+    this.startSpeed = 38;
+    this.maxSpeed = 73;
+    this.accelRate = 0.68;
+    this.recordKey = 'hw-pursuit-best';
+    super.create();
+    this.mode = PursuitScene;
+    this.flow = new WeaveTraffic(Math.random, Math.max(1, this.game.density ?? 1));
+    this.spawn();
+    this.heat = 1;
+    this.waveTime = 0;
+    this.evades = 0;
+    this.escape = 0;
+    this.busted = 0;
+    this.patrol = {
+      group: makePatcar(this.kit),
+      kind: 'sedan',
+      d: -11,
+      lateral: LANES[1],
+      yaw: 0,
+      ride: new Ride(),
+      flashSide: -1
+    };
+    this.root.add(this.patrol.group);
+    this.placeTrafficCar(this.patrol);
+    this.pursuitHud = el('div', 'hud-text duel-hud pursuit-hud');
+    this.pursuitTitle = el('div', 'duel-title', `РОЗЫСК ★${this.heat} · ПОГОНЯ`);
+    const bars = el('div', 'duel-bars');
+    const escWrap = el('div', 'duel-bar');
+    const bustWrap = el('div', 'duel-bar');
+    this.escapeFill = el('div', 'pursuit-fill-escape');
+    this.bustedFill = el('div', 'pursuit-fill-busted');
+    this.escapeFill.style.width = '0%';
+    this.bustedFill.style.width = '0%';
+    escWrap.append(this.escapeFill);
+    bustWrap.append(this.bustedFill);
+    bars.append(escWrap, bustWrap);
+    this.pursuitHud.append(this.pursuitTitle, bars);
+    document.getElementById('hud').append(this.pursuitHud);
+    this.best = loadBest(this.recordKey);
+    this.bestEl.textContent = 'ПОГОНЯ · ' + this.best;
+    this.hintEl.textContent = 'Оторвись от патруля на скорости · близкие обгоны ускоряют отрыв';
+  }
+
+  spawnCoins() {}
+
+  closePass(x, side, gap = Infinity) {
+    super.closePass(x, side, gap);
+    this.escape = Math.min(100, this.escape + 11);
+    this.addTurbo(0.05);
+  }
+
+  update(dt) {
+    if (this.state === 'result') return;
+    super.update(dt);
+    if (this.state !== 'playing') return;
+
+    this.waveTime += dt;
+    const patrol = this.patrol;
+    const redActive = (this.time * 7) % 2 < 1;
+    patrol.flashSide = redActive ? -1 : 1;
+    if (patrol.group.lightbar) {
+      patrol.group.lightbar.redGlowMat.opacity = redActive ? 0.95 : 0.15;
+      patrol.group.lightbar.blueGlowMat.opacity = redActive ? 0.15 : 0.95;
+    }
+
+    const targetSpeed = this.baseSpeed + (patrol.d < -10 ? 4.5 : patrol.d > 10 ? -5.0 : 0.4 + this.heat * 0.65);
+    const patrolSpeed = stepRivalCar(patrol, {
+      traffic: this.traffic,
+      playerX: this.playerX,
+      playerSpeed: this.speed,
+      targetSpeed,
+      road: this.cockpit.highway,
+      dt,
+      huntPlayer: true
+    });
+    this.placeTrafficCar(patrol);
+    patrol.group.rotation.y -= patrol.yaw;
+    patrol.group.rollWheels(patrolSpeed * dt);
+    if (patrol.group.suspend) patrol.group.suspend(patrol.ride.roll, patrol.ride.pitch, patrol.ride.steer);
+    else patrol.group.rotation.z = patrol.ride.roll;
+    patrol.group.brake?.(!!patrol.braking);
+
+    if (this.waveTime > 3 && Math.abs(patrol.d) < 6.5 && Math.abs(patrol.lateral - this.playerX) < 2.45) {
+      this.busted = Math.min(100, this.busted + (14 + this.heat * 2.5) * dt);
+      this.escape = Math.max(0, this.escape - 6 * dt);
+    } else {
+      this.busted = Math.max(0, this.busted - 9 * dt);
+      if (patrol.d < -9 || patrol.d > 20) {
+        this.escape = Math.min(100, this.escape + (10 + Math.min(14, Math.abs(patrol.d) * 0.5)) * dt);
+      }
+    }
+
+    if (this.escapeFill) this.escapeFill.style.width = `${Math.round(this.escape)}%`;
+    if (this.bustedFill) this.bustedFill.style.width = `${Math.round(this.busted)}%`;
+    this.coinsEl.textContent = `ОТРЫВОВ · ${this.evades} · ★${this.heat}`;
+
+    if (this.escape >= 100) {
+      this.evades++;
+      this.heat = Math.min(5, this.heat + 1);
+      this.waveTime = 0;
+      const reward = 600 * this.evades;
+      this.bonus += reward;
+      this.escape = 0;
+      this.busted = 0;
+      patrol.d = -15;
+      patrol.rate = 0;
+      patrol.shiftT = 1;
+      patrol.fromX = patrol.toX = patrol.lateral;
+      this.addTurbo(0.45);
+      haptic('charge');
+      effect('charge');
+      this.flashScore();
+      this.showPass(`ОТРЫВ! ★${this.heat}`, reward, true);
+      if (this.pursuitTitle) this.pursuitTitle.textContent = `РОЗЫСК ★${this.heat} · ПОГОНЯ`;
+    } else if (this.busted >= 100) {
+      this.finishBusted();
+      return;
+    }
+
+    if (Math.abs(patrol.d) < 3.6 && Math.abs(patrol.lateral - this.playerX) < 1.62) {
+      this.crash(patrol);
+    }
+  }
+
+  finishBusted() {
+    this.done = true;
+    this.state = 'result';
+    motor(0);
+    haptic('impact');
+    effect('impact');
+    this.mileage.track(this.meters, true);
+    recordRun({
+      topSpeed: this.topSpeed || 0,
+      topCombo: this.topCombo || 0,
+      closePasses: this.closePasses || 0,
+      rainMeters: this.rainMeters || 0,
+      nightMeters: this.nightMeters || 0
+    });
+    const score = this.score();
+    if (score > this.best) {
+      this.best = score;
+      saveBest(score, this.recordKey);
+    }
+    resultCard({
+      label: `НОЧНАЯ ПОГОНЯ   /   ОТРЫВОВ · ${this.evades}`,
+      title: `Перехвачен · ★${this.heat}`,
+      main: `${score} очк.`,
+      sub: `Макс ${this.topSpeed || 0} км/ч · рекорд ${this.best}`,
+      onRetry: () => this.restart(),
+      onMenu: () => this.game.start(this.game.menu)
+    });
+  }
+
+  restart() {
+    this.game.start(PursuitScene);
+  }
+}
+
 export function openModes(game) {
   if (document.querySelector('.room')) return;
   const layer = el('div', 'room');
@@ -662,6 +1004,13 @@ export function openModes(game) {
       desc: 'Пролетай под камерами Orbis выше цели.',
       stat: 'Рекорд · ' + loadBest('hw-speedtrap-best'),
       scene: SpeedTrapScene
+    },
+    {
+      icon: 'siren',
+      title: 'Ночная погоня',
+      desc: 'Уйди от патруля 警視庁 и подними уровень розыска.',
+      stat: 'Рекорд · ' + loadBest('hw-pursuit-best'),
+      scene: PursuitScene
     }
   ];
   for (const item of entries) {
@@ -688,6 +1037,91 @@ export function openModes(game) {
     el('strong', 'daily-label', 'SHUTOKO  /  РЕЖИМЫ'),
     el('h2', '', 'Режимы заезда'),
     list,
+    close
+  );
+  layer.append(box);
+  document.getElementById('hud').append(layer);
+}
+
+export function openProfile() {
+  if (document.querySelector('.room')) return;
+  const p = profile();
+  const prog = rankProgress(p);
+  const layer = el('div', 'room');
+  const box = el('section', 'room-card profile-card');
+
+  const rankBar = el('div', 'profile-rank-bar');
+  const rankFill = el('div', 'profile-rank-fill');
+  rankFill.style.width = `${Math.round(prog.ratio * 100)}%`;
+  rankBar.append(rankFill);
+  const rankNote = el(
+    'p',
+    'profile-rank-note',
+    prog.nextTitle ? `До «${prog.nextTitle}» · ${Math.round(prog.ratio * 100)}%` : 'Максимальный ранг Шутоко'
+  );
+
+  const grid = el('div', 'profile-grid');
+  const stats = [
+    ['Пробег', `${(p.meters / 1000).toFixed(1)} км`],
+    ['Макс скорость', `${p.topSpeed} км/ч`],
+    ['Обгонов', String(p.totalPasses)],
+    ['Лучшая серия', `×${p.bestCombo}`],
+    ['В дождь', `${(p.rainMeters / 1000).toFixed(1)} км`],
+    ['Ночью', `${(p.nightMeters / 1000).toFixed(1)} км`]
+  ];
+  for (const [label, val] of stats) {
+    const cell = el('div', 'profile-stat');
+    cell.append(el('span', '', label), el('strong', '', val));
+    grid.append(cell);
+  }
+
+  const chWrap = el('div', 'profile-challenges');
+  chWrap.append(el('div', 'profile-section-title', 'ВЫЗОВЫ ШУТОКО'));
+  for (const c of challenges(p)) {
+    const done = c.cur >= c.goal;
+    const row = el('div', done ? 'profile-challenge done' : 'profile-challenge');
+    const head = el('div', 'profile-ch-head');
+    const curText = c.unit === 'км' ? c.cur.toFixed(1) : String(Math.floor(c.cur));
+    head.append(
+      el('span', '', (done ? '✓ ' : '') + c.title),
+      el('em', '', `${curText} / ${c.goal} ${c.unit}`)
+    );
+    const bar = el('div', 'profile-ch-bar');
+    const fill = el('div', 'profile-ch-fill');
+    fill.style.width = `${Math.min(100, Math.round((c.cur / Math.max(0.001, c.goal)) * 100))}%`;
+    bar.append(fill);
+    row.append(head, bar);
+    chWrap.append(row);
+  }
+
+  const recWrap = el('div', 'profile-records');
+  const recTitle = el('div', 'profile-section-title', 'РЕКОРДЫ РЕЖИМОВ');
+  const recs = [
+    ['Одиночный', loadBest()],
+    ['Бот', loadBest('hw-follow-best')],
+    ['Чекпоинты C1', loadBest('hw-timeattack-best')],
+    ['No Hesi', loadBest('hw-hardcore-best')],
+    ['Дуэль Wangan', loadBest('hw-duel-best')],
+    ['Радар', loadBest('hw-speedtrap-best')],
+    ['Погоня', loadBest('hw-pursuit-best')]
+  ];
+  for (const [label, val] of recs) {
+    const cell = el('div', 'profile-rec');
+    cell.append(el('span', '', label), el('strong', '', String(val)));
+    recWrap.append(cell);
+  }
+
+  const close = el('button', 'duo-button quiet', 'Закрыть');
+  close.onclick = () => layer.remove();
+  box.append(
+    el('strong', 'daily-label', 'SHUTOKO  /  ЛИЦЕНЗИЯ'),
+    el('h2', '', prog.title),
+    rankBar,
+    rankNote,
+    grid,
+    chWrap,
+    recTitle,
+    recWrap,
     close
   );
   layer.append(box);

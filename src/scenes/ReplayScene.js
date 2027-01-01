@@ -7,6 +7,8 @@ import {motor,impactSound} from '../sound.js';
 import {softDiscTexture} from '../textures.js';
 
 const {clamp,lerp,smoothstep}=THREE.MathUtils;
+const CAM_LABELS=['КИНО','БАМПЕР','ВЕРТОЛЁТ','ЗАДНИЙ'];
+const SPEED_LABELS=['АВТО','0.25×','ПАУЗА'];
 
 export class ReplayScene extends Scene {
   constructor(game,run){
@@ -50,6 +52,9 @@ export class ReplayScene extends Scene {
     this.keys=new Keys();
     this.keys.onPress(['Escape','Space','Enter','KeyP'],()=>this.finish());
     this.keys.onPress(['KeyR'],()=>this.restart());
+    this.keys.onPress(['KeyC'],()=>this.cycleCamera());
+    this.keys.onPress(['KeyS'],()=>this.cycleSpeed());
+    this.keys.onPress(['KeyH'],()=>this.togglePhoto());
     this.hide=()=>{if(document.hidden)motor(0);};
     document.addEventListener('visibilitychange',this.hide);
     this.play();
@@ -58,6 +63,9 @@ export class ReplayScene extends Scene {
   play(){
     clearHUD();
     this.done=false;
+    this.camMode=0;
+    this.speedMode=0;
+    this.photoMode=false;
     this.time=this.startTime;
     this.index=0;
     this.lastScroll=this.frames[0].scroll;
@@ -72,18 +80,65 @@ export class ReplayScene extends Scene {
     const bar=el('div','film-track');
     bar.append(this.progress);
     this.hud.append(tag,this.speedLabel,this.rateLabel,bar);
-    document.getElementById('hud').append(this.hud);
-    addButton({icon:'skip-forward',label:'Пропустить повтор',
+    const hudRoot=document.getElementById('hud');
+    hudRoot.append(this.hud);
+    this.skipBtn=addButton({icon:'skip-forward',label:'Пропустить повтор',
       onPress:()=>this.finish(),style:{position:'absolute',
         right:'calc(env(safe-area-inset-right) + 18px)',
         bottom:'calc(env(safe-area-inset-bottom) + 26px)'}});
+    this.controls=el('div','film-controls');
+    this.camBtn=el('button','film-btn','КАМЕРА · '+CAM_LABELS[0]);
+    this.camBtn.type='button';
+    this.camBtn.setAttribute('aria-label','Сменить камеру повтора');
+    this.camBtn.onclick=e=>{e.stopPropagation();this.cycleCamera();};
+    this.speedBtn=el('button','film-btn','ТЕМП · '+SPEED_LABELS[0]);
+    this.speedBtn.type='button';
+    this.speedBtn.setAttribute('aria-label','Сменить скорость повтора');
+    this.speedBtn.onclick=e=>{e.stopPropagation();this.cycleSpeed();};
+    this.photoBtn=el('button','film-btn','ФОТО');
+    this.photoBtn.type='button';
+    this.photoBtn.setAttribute('aria-label','Скрыть интерфейс повтора');
+    this.photoBtn.onclick=e=>{e.stopPropagation();this.togglePhoto();};
+    this.controls.append(this.camBtn,this.speedBtn,this.photoBtn);
+    hudRoot.append(this.controls);
     this.update(0);
+  }
+
+  cycleCamera(){
+    this.camMode=(this.camMode+1)%CAM_LABELS.length;
+    if(this.camBtn){
+      this.camBtn.textContent='КАМЕРА · '+CAM_LABELS[this.camMode];
+      this.camBtn.classList.toggle('active',this.camMode!==0);
+    }
+    if(!this.done)this.update(0);
+  }
+
+  cycleSpeed(){
+    this.speedMode=(this.speedMode+1)%SPEED_LABELS.length;
+    if(this.speedBtn){
+      this.speedBtn.textContent='ТЕМП · '+SPEED_LABELS[this.speedMode];
+      this.speedBtn.classList.toggle('active',this.speedMode!==0);
+    }
+    if(!this.done)this.update(0);
+  }
+
+  togglePhoto(){
+    this.photoMode=!this.photoMode;
+    this.hud?.classList.toggle('photo-hidden',this.photoMode);
+    if(this.skipBtn)this.skipBtn.style.display=this.photoMode?'none':'';
+    if(this.camBtn)this.camBtn.style.display=this.photoMode?'none':'';
+    if(this.speedBtn)this.speedBtn.style.display=this.photoMode?'none':'';
+    if(this.photoBtn){
+      this.photoBtn.textContent=this.photoMode?'UI':'ФОТО';
+      this.photoBtn.classList.toggle('active',this.photoMode);
+    }
   }
 
   update(dt){
     if(this.done)return;
     const before=this.impact-this.time;
-    const rate=.32+.68*smoothstep(before,.12,1.15)+.43*smoothstep(-before,.08,.42);
+    const baseRate=.32+.68*smoothstep(before,.12,1.15)+.43*smoothstep(-before,.08,.42);
+    const rate=this.speedMode===2?0:this.speedMode===1?.25:baseRate;
     const step=Math.min(this.endTime-this.time,dt*rate);
     this.time+=step;
     const frames=this.frames;
@@ -135,11 +190,11 @@ export class ReplayScene extends Scene {
     const fraction=(this.time-this.startTime)/Math.max(.001,this.endTime-this.startTime);
     this.progress.style.transform='scaleX('+fraction+')';
     this.speedLabel.textContent=Math.round(speed*3.6)+' км/ч';
-    this.rateLabel.textContent=rate<.92?rate.toFixed(2)+'×':'';
-    motor(document.hidden?0:{speed,rpm:lerp(a.rpm,b.rpm,t),gear:a.gear,shift:lerp(a.shift,b.shift,t),
+    this.rateLabel.textContent=this.speedMode===2?'ПАУЗА':this.speedMode===1?'0.25×':rate<.92?rate.toFixed(2)+'×':'';
+    motor(document.hidden||this.speedMode===2?0:{speed,rpm:lerp(a.rpm,b.rpm,t),gear:a.gear,shift:lerp(a.shift,b.shift,t),
       rate:.42+.58*rate,boost:lerp(a.boost,b.boost,t),wet:weather.current.wet,
       scroll,tunnel:this.road.tunnel,cover:this.road.cover,wake:a.wake,passing:Math.abs(impulse),throttle:age<0?1:0});
-    if(this.time>=this.endTime-1e-6)this.finish();
+    if(this.speedMode!==2&&this.time>=this.endTime-1e-6)this.finish();
   }
 
   pose(group,a,b,t,travel,step){
@@ -174,6 +229,33 @@ export class ReplayScene extends Scene {
   cameraShot(px,age,step,impulse){
     const cam=this.game.camera;
     const tall=clamp((1.1-cam.aspect)/.68,0,1);
+    if(this.camMode===1){
+      const lat=clamp(px+this.side*1.45,-4.6,4.6);
+      cam.position.set(this.road.xAt(-2.65)+lat,.72+.05*impulse,2.65);
+      cam.lookAt(this.road.xAt(5)+px,.72,-5);
+      cam.rotation.z+=.008*this.side*impulse;
+      cam.fov=62+16*tall;
+      cam.updateProjectionMatrix();
+      return;
+    }
+    if(this.camMode===2){
+      const back=13.5+2*tall;
+      cam.position.set(this.road.xAt(-back)+px*.4+this.side*5.2,10.5+.08*impulse,back);
+      cam.lookAt(this.road.xAt(2)+px,.9,-2);
+      cam.fov=48+18*tall;
+      cam.updateProjectionMatrix();
+      return;
+    }
+    if(this.camMode===3){
+      const back=5.1+tall*1.2;
+      this.trackX+=(px-this.trackX)*-Math.expm1(-7.5*step);
+      cam.position.set(this.road.xAt(-back)+lerp(this.trackX,px,.85),1.65+.06*impulse,back);
+      cam.lookAt(this.road.xAt(12)+px,1,-12);
+      cam.rotation.z+=.01*this.side*impulse;
+      cam.fov=58+20*tall;
+      cam.updateProjectionMatrix();
+      return;
+    }
     // Low pursuit gradually rises to reveal the other car and point of impact.
     const lift=smoothstep(age,-2.45,.32);
     const sweep=smoothstep(age,-3.9,.45);

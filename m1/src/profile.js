@@ -39,6 +39,19 @@ export function rankFor(p){
   for(const [req,name] of ranks)if(score>=req)title=name;
   return title;
 }
+export function rankProgress(p){
+  const done=challenges(p).filter(c=>c.cur>=c.goal).length;
+  const score=p.meters/1000+p.totalPasses*.15+done*2.5;
+  let cur=ranks[0],next=null;
+  for(let i=0;i<ranks.length;i++){
+    if(score>=ranks[i][0]){
+      cur=ranks[i];
+      next=ranks[i+1]||null;
+    }
+  }
+  const ratio=next?Math.max(0,Math.min(1,(score-cur[0])/Math.max(.001,next[0]-cur[0]))):1;
+  return {title:cur[1],nextTitle:next?next[1]:null,score,curReq:cur[0],nextReq:next?next[0]:cur[0],ratio};
+}
 export function applyPaint(car,index){
   const color=(paints[index]||paints[0])[1];
   const mat=car.getObjectByName('paint').material;

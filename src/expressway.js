@@ -71,10 +71,32 @@ function ledPanel(speed,text,accent){
   });
 }
 
+function etcBanner(){
+  return map(512,96,g=>{
+    g.fillStyle='#101522';g.fillRect(0,0,512,96);
+    g.strokeStyle='#4e5970';g.lineWidth=4;g.strokeRect(2,2,508,92);
+    const lanes=[
+      {x:8,bg:'#4d2796',fg:'#f3e8ff',top:'ETC 専用',bot:'↓ OPEN',col:'#5affae'},
+      {x:134,bg:'#4d2796',fg:'#f3e8ff',top:'ETC 専用',bot:'↓ OPEN',col:'#5affae'},
+      {x:260,bg:'#135847',fg:'#e7fff6',top:'ETC / 一般',bot:'↓ 通過可',col:'#a6ffdb'},
+      {x:386,bg:'#135847',fg:'#e7fff6',top:'ETC / 一般',bot:'↓ 通過可',col:'#a6ffdb'}
+    ];
+    for(const l of lanes){
+      g.fillStyle=l.bg;g.fillRect(l.x,10,118,76);
+      g.strokeStyle='#ffffff66';g.lineWidth=2;g.strokeRect(l.x,10,118,76);
+      g.textAlign='center';g.textBaseline='middle';
+      g.fillStyle=l.fg;g.font='bold 20px sans-serif';
+      g.fillText(l.top,l.x+59,34,108);
+      g.fillStyle=l.col;g.font='bold 18px sans-serif';
+      g.fillText(l.bot,l.x+59,66,108);
+    }
+  });
+}
+
 // Each crossing has a stable world coordinate. All poses are functions of
 // scroll and race time so rewinding never advances a second simulation.
 export function expressway(root){
-  const structure=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),168);
+  const structure=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),204);
   const windows=new THREE.InstancedMesh(new THREE.PlaneGeometry(13,2.85),
     new THREE.MeshBasicMaterial({map:carriage()}),12);
   for(const mesh of [structure,windows]){
@@ -93,6 +115,8 @@ export function expressway(root){
     new THREE.Mesh(new THREE.PlaneGeometry(3.1,1.15),new THREE.MeshBasicMaterial({map:ledPanel('80','湾岸 順調','#66f2ff')}))
   ];
   for(const b of ledBoards){b.visible=false;root.add(b);}
+  const etcSign=new THREE.Mesh(new THREE.PlaneGeometry(9.8,1.55),new THREE.MeshBasicMaterial({map:etcBanner()}));
+  etcSign.visible=false;root.add(etcSign);
   const canvas=map(16,128,g=>{
     const shade=g.createLinearGradient(0,0,0,128);
     for(const [t,col] of [[0,'#00000000'],[.32,'#00000088'],[.68,'#00000088'],[1,'#00000000']])shade.addColorStop(t,col);
@@ -123,6 +147,7 @@ export function expressway(root){
     road.cover=0;
     for(const sign of signs)sign.visible=false;
     for(const b of ledBoards)b.visible=false;
+    etcSign.visible=false;
     const first=Math.max(0,Math.floor((road.scroll-168)/336));
     for(let i=first;i<=first+2;i++){
       const d=168+i*336-road.scroll;
@@ -171,6 +196,25 @@ export function expressway(root){
         place(i%2?3.25:-3.25,6.56,.26,1,1,1);
         led.position.copy(pose.position);led.rotation.copy(pose.rotation);
         led.visible=true;
+      }
+    }
+    // Iconic Shutoko ETC Toll Gate Arch placed deterministically once per 1008m loop.
+    const etcFirst=Math.max(0,Math.floor((road.scroll-906)/1008));
+    for(let i=etcFirst;i<=etcFirst+1;i++){
+      const d=906+i*1008-road.scroll;
+      if(d>420||d< -28)continue;
+      origin(road,d);
+      for(const side of [-1,1]){
+        box(side*5.95,3.55,0,.42,7.1,.68,0x3c455c);
+        box(side*5.35,1.2,.4,.16,2.2,.14,0xffb547);
+      }
+      box(0,6.95,0,12.6,1.65,2.6,0x252c3f);
+      box(0,7.82,1.32,12.6,.12,.09,0x8d52ff);
+      box(0,6.10,0,11.4,.08,.45,0xddf2ff);
+      if(!etcSign.visible){
+        place(0,6.95,1.33,1,1,1);
+        etcSign.position.copy(pose.position);etcSign.rotation.copy(pose.rotation);
+        etcSign.visible=true;
       }
     }
     windows.material.color.setScalar(1-.27*weather.night);

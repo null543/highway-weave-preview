@@ -20,30 +20,49 @@ export function softDiscTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-/// Dark grainy tarmac, tiled along the road.
+/// Dark grainy Shutoko tarmac with worn tire tracks, tiled along the road.
 export function asphaltTexture() {
+  const size = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = size;
+  canvas.height = size;
   const g = canvas.getContext('2d');
 
-  g.fillStyle = '#3a3d44';
-  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#353840';
+  g.fillRect(0, 0, size, size);
 
-  // Coarse aggregate, so the road catches light unevenly as it scrolls.
-  for (let i = 0; i < 2600; i++) {
-    const v = 40 + Math.floor(Math.random() * 60);
-    g.fillStyle = `rgba(${v}, ${v}, ${v + 4}, ${0.2 + Math.random() * 0.4})`;
-    g.fillRect(Math.random() * 128, Math.random() * 128, 1.7, 1.7);
+  // Subtle longitudinal worn dual tire-track bands polished darker by traffic.
+  for (const cx of [52, 108, 148, 204]) {
+    const wear = g.createLinearGradient(cx - 22, 0, cx + 22, 0);
+    wear.addColorStop(0, 'rgba(20, 22, 27, 0)');
+    wear.addColorStop(0.5, 'rgba(18, 20, 25, 0.24)');
+    wear.addColorStop(1, 'rgba(20, 22, 27, 0)');
+    g.fillStyle = wear;
+    g.fillRect(cx - 22, 0, 44, size);
   }
-  // A few lighter worn patches.
-  for (let i = 0; i < 16; i++) {
-    const v = 70 + Math.floor(Math.random() * 30);
-    g.fillStyle = `rgba(${v}, ${v}, ${v}, 0.12)`;
+
+  // Deterministic PRNG so tiling and textures remain consistent.
+  let seed = 4721;
+  const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+
+  // Fine + coarse mineral aggregate speckles.
+  for (let i = 0; i < 5200; i++) {
+    const v = 38 + Math.floor(rand() * 58);
+    const s = rand() < 0.72 ? 1.4 : 2.1;
+    g.fillStyle = `rgba(${v}, ${v + 1}, ${v + 5}, ${0.16 + rand() * 0.34})`;
+    g.fillRect(rand() * size, rand() * size, s, s);
+  }
+  // A few subtle weathered patches.
+  for (let i = 0; i < 20; i++) {
+    const v = 64 + Math.floor(rand() * 26);
+    g.fillStyle = `rgba(${v}, ${v}, ${v + 2}, 0.09)`;
     g.beginPath();
-    g.arc(Math.random() * 128, Math.random() * 128, 8 + Math.random() * 18, 0, Math.PI * 2);
+    g.arc(rand() * size, rand() * size, 10 + rand() * 22, 0, Math.PI * 2);
     g.fill();
   }
+  // Faint longitudinal tar expansion seam line.
+  g.fillStyle = 'rgba(18, 20, 26, 0.28)';
+  g.fillRect(127, 0, 2, size);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;

@@ -32,6 +32,7 @@ const cool=new THREE.Color(0x74eaff),gold=new THREE.Color(0xffbf7c);
 const nitroBlue=new THREE.Color(0x45c8ff),backfire=new THREE.Color(0xff8430);
 const bayCyan=new THREE.Color(0x4ce4ff),bayViolet=new THREE.Color(0x9588ff);
 const headWarm=new THREE.Color(0xfff0d4);
+const patrolRed=new THREE.Color(0xff1e38),patrolBlue=new THREE.Color(0x2288ff);
 export class WetRoad{
   constructor(root){
     const material=new THREE.MeshBasicMaterial({map:glintTexture(),transparent:true,
@@ -134,6 +135,13 @@ export class WetRoad{
       }
     }
     for(const car of run.traffic)if(!car.smashed)this.car(car.group,car.kind);
+    if(run.patrol?.group?.visible){
+      this.car(run.patrol.group,'sedan');
+      const pg=run.patrol.group,side=run.patrol.flashSide||-1;
+      const cos=Math.cos(pg.rotation.y),sin=Math.sin(pg.rotation.y);
+      this.project(pg.position.x+side*.35*cos+sin*.18,1.55,pg.position.z-side*.35*sin+cos*.18,
+        side<0?patrolRed:patrolBlue,1.8,14,1.35);
+    }
     const rival=run.partner||run.leader;
     if(rival)this.car(rival.group,'coupe');
     mesh.instanceMatrix.needsUpdate=true;
