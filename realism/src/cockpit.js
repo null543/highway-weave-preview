@@ -1,3 +1,4 @@
+import {stitchedTrim,instrumentSpill} from './trim.js';
 import {driver} from './driver.js';
 import {batchCabin} from './cabinBatch.js';
 import {Windscreen} from './windscreen.js';
@@ -176,6 +177,7 @@ export class Cockpit {
     }
 
     this.cabin.updateMatrixWorld();
+    this.interior.updateSpill?.();
 
     this.eye.set(
       this.interior.eyeX + this.headLean,
@@ -207,14 +209,15 @@ export class Cockpit {
 
 
 // Dashboard instruments are physical surfaces in the cabin, not HUD overlays.
-function fitSportCabin({group, wheel}, highway) {
+function fitSportCabin(interior, highway) {
+  const {group,wheel,padding}=interior;
 
   const metal = new THREE.MeshStandardMaterial({color:0xc6cbd2, metalness:.38, roughness:.24});
   const black = new THREE.MeshBasicMaterial({color:0x080c12});
   const selected=profile().cabin;
   const ambientHex=cabinAccent(selected);
   const ambientBase = new THREE.Color(ambientHex);
-  const metalBase = new THREE.Color(0x120e0c);
+  const metalBase = new THREE.Color(0x211d19);
   const shiftTone = new THREE.Color(0xff4a2b);
   const boostTone = new THREE.Color(0x88f4ff);
   const light = new THREE.MeshBasicMaterial({color:ambientBase.clone()});
@@ -261,13 +264,11 @@ function fitSportCabin({group, wheel}, highway) {
     if(side>0) put(paddle,box(.003,.018,.002),black,0,.062,.005);
     paddles.push(paddle);
   }
-  // Satin three-spoke medallion.
+  // Inlaid metal chevrons on the hub.
   put(wheel,new THREE.CircleGeometry(.029,48),black,0,0,.041);
   put(wheel,new THREE.TorusGeometry(.028,.002,8,48),metal,0,0,.042);
-  for(let i=0;i<3;i++) {
-    const a=i*2*Math.PI/3;
-    const ray=new THREE.CylinderGeometry(.0006,.004,.028,5);
-    put(wheel,ray,metal,-Math.sin(a)*.014,Math.cos(a)*.014,.043).rotation.z=a;
+  for(const side of [-1,1]){
+    put(wheel,box(.006,.032,.002),metal,.007*side,0,.043).rotation.z=-.42;
   }
   // Close the footwells and bridge the door pillars to the roof lining.
   put(group,box(1.86,.16,2.1),black,0,.38,.04);
@@ -387,7 +388,7 @@ function fitSportCabin({group, wheel}, highway) {
   for(let i=0;i<512;i+=10) for(const y of [96,102]) c.fillRect(i,y,6,1);
   const carbon=new THREE.CanvasTexture(weave);
   carbon.colorSpace=THREE.SRGBColorSpace; carbon.wrapS=THREE.RepeatWrapping; carbon.repeat.x=3;
-  put(group,new THREE.PlaneGeometry(1.55,.143),new THREE.MeshBasicMaterial({map:carbon}),0,.875,-.315);
+  put(group,new THREE.PlaneGeometry(1.55,.143),new THREE.MeshBasicMaterial({map:carbon,color:0xb8c1ca}),0,.875,-.315);
   put(group,box(1.55,.002,.006),metal,0,.944,-.311);
   // Instrument-grade spoke switch packs, textured thumb rollers and hub.
   const switchCanvas=document.createElement('canvas');
@@ -449,9 +450,11 @@ function fitSportCabin({group, wheel}, highway) {
     text(label,0,71,14,accent);
     g.restore();
   }
+  stitchedTrim(group,padding,metal,black,light);
   const followHands=driver(group,wheel);
   batchCabin(wheel);
   batchCabin(group);
+  interior.updateSpill=instrumentSpill(group,wheel,ambientBase);
   let nextDraw=0;
   let previousPortrait;
   return (dt,kmh,time,{gear,previous,shift,rpm},boost,blindLeft=false,portrait=0)=>{

@@ -231,3 +231,38 @@ export function contactShadow(){
   map.needsUpdate=true;
   return map;
 }
+
+// Integrate a downward widening light cone through a slice of mist once.
+// Red holds the lamp core, green holds scattering, modulated by rainfall.
+let beamPixels;
+export function lampVolume(){
+  const w=128,h=192;
+  if(!beamPixels){
+    beamPixels=new Uint8Array(w*h*4);
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const x=((i+.5)/w-.5)*8,down=6.8-(j+.5)/h*9;
+      const r2=x*x+down*down;
+      const core=.91*Math.exp(-r2*1.63)+.5*Math.exp(-r2*11);
+      let scatter=0;
+      if(down>0){
+        const width=.38+down*.52;
+        for(let k=0;k<16;k++){
+          const z=(k+.5)*.24;
+          const radius2=x*x+z*z;
+          scatter+=.48*Math.exp(-2.2*radius2/(width*width))/(1+r2+z*z);
+        }
+        scatter*=Math.min(1,down*4,6.8-down);
+      }
+      const p=4*(j*w+i);
+      beamPixels[p]=255*Math.min(1,core);
+      beamPixels[p+1]=255*Math.min(1,scatter);
+      beamPixels[p+3]=255;
+    }
+  }
+  const map=new THREE.DataTexture(beamPixels,w,h);
+  map.generateMipmaps=true;
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.needsUpdate=true;
+  return map;
+}

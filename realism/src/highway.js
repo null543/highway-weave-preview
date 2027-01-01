@@ -16,7 +16,7 @@ import {skyline} from './city.js';
 // carries its own distance and walks towards the car.
 
 import * as THREE from 'three';
-import { barrier, canopy, asphaltTexture, softDiscTexture } from './textures.js';
+import { barrier, canopy, asphaltTexture, lampVolume } from './textures.js';
 
 export const LANE_WIDTH = 2.4;
 export const LANES = [-3.6, -1.2, 1.2, 3.6];
@@ -129,6 +129,8 @@ export class Highway {
     this.light.bind(this.lineMat,'stripe');
     this.light.bind(this.railMat,'rail');
     this.light.bind(this.shoulderMat,'shoulder');
+    this.terrainMat.map=this.roadMat.map;
+    this.light.bind(this.terrainMat,'sidewalk');
     this.buildDashes();
     this.buildTrees();
     this.buildLamps();
@@ -279,7 +281,7 @@ export class Highway {
     this.lampOn = new THREE.Color(0xffe3b0);
     this.headMat = new THREE.MeshBasicMaterial({ color: 0x55575e });
     const halo = new THREE.MeshBasicMaterial({
-      map: softDiscTexture(),
+      map: lampVolume(),
       color: 0xffd9a0,
       transparent: true,
       opacity: 0,
@@ -293,9 +295,17 @@ export class Highway {
 
 
     halo.color.setHex(0xffcc88);
-    this.halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(4.4,3.8),halo,LAMP_COUNT);
+    this.halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(8,9).translate(0,-2.3,0),halo,LAMP_COUNT);
     const streak=halo.clone();
     streak.map=glintTexture();
+    this.haze={value:0};
+    halo.onBeforeCompile=shader=>{
+      shader.uniforms.hwHaze=this.haze;
+      shader.fragmentShader='uniform float hwHaze;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        vec2 beam=texture2D(map,vMapUv).rg;
+        diffuseColor.a*=beam.x+hwHaze*beam.y;
+      `);
+    };
     const streakGeo=new THREE.PlaneGeometry(.91,15).rotateX(-Math.PI/2);
     this.streaks=new THREE.InstancedMesh(streakGeo,streak,LAMP_COUNT);
     this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.145,.09,.44),
@@ -438,7 +448,8 @@ export class Highway {
     this.headMat.color.copy(this.lampOff).lerp(this.lampOn, s.lamp);
     this.halos.instanceMatrix.needsUpdate=this.streaks.instanceMatrix.needsUpdate=true;
     this.halos.visible=s.lamp+t>.04;
-    this.halos.material.opacity=s.lamp*(.42+.37*s.rain);
+    this.halos.material.opacity=s.lamp*(.52+.32*s.rain);
+    this.haze.value=.055+.52*s.rain+.25*Math.max(0,1-s.fogFar/190);
     this.streaks.visible=s.wet*s.lamp>.02;
     this.streaks.material.opacity=.66*s.lamp*s.wet;
   }

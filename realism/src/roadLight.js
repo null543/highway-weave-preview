@@ -36,6 +36,14 @@ export class RoadLight {
           hwVertex=instanceMatrix*hwVertex;
         #endif
         hwPos=(modelMatrix*hwVertex).xyz;`);
+      if(type==='sidewalk')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        vec2 stone=hwPos.xz;
+        stone.y-=hwStreet.x;
+        vec2 tile=abs(fract(stone/1.5)-.5);
+        float edge=smoothstep(.467,.5,max(tile.x,tile.y));
+        float grit=texture2D(map,stone/6.).g;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.067,.071,.085),.66)*(.65+.7*grit)*(1.-.48*edge);
+      `);
       if(type==='shoulder')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb*=.12+.17*texture2D(map,vMapUv).g;');
       if(type==='asphalt')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
         vec3 surface=texture2D(map,vMapUv).rgb;
@@ -85,6 +93,9 @@ const effects={
   stripe:`
     outgoingLight+=xenon*lux*.83+sodium*wash*.22;
   `,
+  sidewalk:`
+    outgoingLight+=sodium*wash*diffuseColor.rgb*.61;
+  `,
   shoulder:`
     outgoingLight+=sodium*wash*.024+xenon*lux*.13;
   `,
@@ -103,7 +114,7 @@ const effects={
     vec2 facade=vec2(fract(hwOffset+(ahead-ray.z*travel)/144.),clamp(high,.03,.98));
     vec3 windows=texture2D(hwFrontage,facade,1.8*roughness).rgb;
     float amount=smoothstep(.15,.55,abs(ray.x))*smoothstep(-.02,.08,high)*(1.-smoothstep(.7,1.,high));
-    outgoingLight+=windows*amount*gloss*(.13+fresnel)*hwStreet.z*(1.-hwStreet.w);
+    outgoingLight+=windows*amount*gloss*(.21+fresnel)*hwStreet.z*(1.-hwStreet.w);
     float height=max(.1,6.78-hwPos.y);
     float range=height/max(.14,ray.y);
     float hit=mod(row-ray.z*range+9.,18.)-9.;
@@ -112,6 +123,11 @@ const effects={
     float strip=exp2(-6.*dist2)+.18*exp2(-.46*dist2);
     outgoingLight+=sodium*hwStreet.z*smoothstep(.14,.46,ray.y)*strip*(.28+fresnel)*gloss;
     outgoingLight+=fresnel*(hwSky+.045)*smoothstep(-.17,.23,ray.y);
+    // Long soft reflections off low guard rails and overhead light strips.
+    float belt=exp2(-185.*(ray.y-.105)*(ray.y-.105));
+    float sweep=exp2(-.37*hit*hit);
+    outgoingLight+=gloss*hwStreet.z*(.1+fresnel)*(
+      vec3(.32,.43,.57)*belt+(.29*sodium)*sweep*smoothstep(.15,.55,ray.y));
     outgoingLight+=diffuseColor.rgb*(wash*.29*sodium+.78*xenon*lux*max(0.,N.z));
   `
 };

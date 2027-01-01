@@ -172,10 +172,17 @@ function bake(kind) {
       box(steel,.964*s,.809,.55,.036,.027,.164);
       for(const x of [.455,.702]){
         add(new THREE.CylinderGeometry(.102,.102,.031,28).rotateX(Math.PI/2),0x650719,s*x,.78,2.104);
-        add(new THREE.TorusGeometry(.079,.016,8,28),0xff2e26,s*x,.78,2.125,true);
+        add(new THREE.TorusGeometry(.079,.017,6,24),0xff2217,s*x,.78,2.125,true);
+        // Concentric optical shoulders and a backlit core in each tail lens.
+        add(new THREE.RingGeometry(.074,.081,24),0xff8772,s*x,.78,2.1425,true);
+        add(new THREE.RingGeometry(.098,.106,20),0x6a6770,s*x,.78,2.122);
         add(new THREE.CircleGeometry(.058,24),0xff5842,s*x,.78,2.128,'brake');
       }
+      box(0x390913,.74*s,.47,2.084,.245,.054,.016);
+      box(0xff351a,.74*s,.47,2.095,.197,.012,.008,true);
+      box(steel,.327*s,.693,2.10,.19,.012,.014);
       for(const x of [.535,.691]){
+        add(new THREE.RingGeometry(.055,.067,20),0xb9c4c6,s*x,.32,2.144);
         add(new THREE.CylinderGeometry(.07,.07,.147,20).rotateX(Math.PI/2),steel,s*x,.32,2.066);
         add(new THREE.CircleGeometry(.054,20),0x08090a,s*x,.32,2.142);
       }
@@ -235,6 +242,8 @@ function bake(kind) {
     if(!coupe){
       box(0xff4632,x,lampY,rear+.078,.385,.121,.016,'brake');
       box(0x620817,x,lampY,rear+.028,.425,.153,.065);
+      box(0xff7456,x,lampY+.058,rear+.07,.362,.009,.009,true);
+      box(0x8c939a,x,lampY-.083,rear+.048,.428,.009,.016);
       if(sport){
         for(let j=-1;j<=1;j++)box(0xff3730,x+j*.122,lampY,rear+.066,.078,.115,.018,true);
       }else if(wagon||van){

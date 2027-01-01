@@ -1,3 +1,4 @@
+import {Optics} from './optics.js';
 // The unit of structure, and the scene manager that runs one at a time.
 //
 // Three.js has no scene lifecycle of its own — it gives you a scene graph and
@@ -99,12 +100,29 @@ export class SceneManager {
     this.stable=fps>=58?this.stable+1:0;
     const floor=Math.min(1,this.maxDpr);
     const step=fps<38?-.25:fps<54?-.12:this.stable>=8?.08:0;
+    // On constrained GPUs, release the full-frame copy before sacrificing
+    // any more spatial resolution. Avoid switching back and forth mid-run.
+    if(this.dpr<=floor&&fps<54&&this.optics){
+      this.optics.dispose();
+      this.optics=null;
+      this.reduceEffects=true;
+    }
     const next=Math.max(floor,Math.min(this.maxDpr,Math.round((this.dpr+step)*100)/100));
     if(next===this.dpr||!this.stage.clientWidth||!this.stage.clientHeight)return;
     this.dpr=next;
     // Three already resizes the backing store inside setPixelRatio.
     this.renderer.setPixelRatio(next);
     this.resetTiming();
+  }
+
+  draw(){
+    const {renderer,scene,camera}=this;
+    renderer.render(scene.root,camera);
+    const cockpit=scene.cockpit||scene.run?.cockpit;
+    if(cockpit&&!this.reduceEffects&&renderer.copyFramebufferToTexture){
+      this.optics??=new Optics();
+      this.optics.apply(renderer,cockpit.weather.current);
+    }
   }
 
   run() {
@@ -126,7 +144,7 @@ export class SceneManager {
       // remains stationary while waiting for the other seat.
       if(waiting&&unchanged&&scene.state==='waiting'&&this.scene===scene)return;
       if(dt>0 && scene===this.scene && typeof this.renderer.setPixelRatio==='function')this.adaptDpr(dt);
-      this.renderer.render(this.scene.root,this.camera);
+      this.draw();
       if(this.firstFrame){
         // Exclude synchronous shader compilation and buffer uploads on entry.
         this.firstFrame=false;

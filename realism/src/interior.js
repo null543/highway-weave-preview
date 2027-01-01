@@ -1,3 +1,4 @@
+import {upholstery} from './trim.js';
 import {createHood} from './hood.js';
 // The inside of the player's car, seen from the driver's seat.
 //
@@ -36,11 +37,12 @@ export function createInterior() {
   dashTex.wrapS = THREE.RepeatWrapping;
   dashTex.repeat.x = 3;
 
+  const grain=upholstery();
   const mats = {
-    dash: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.82 }),
-    dashTop: new THREE.MeshStandardMaterial({ map: dashTex, roughness: 0.78, metalness: 0.06 }),
+    dash: new THREE.MeshStandardMaterial({ color: 0x262733, map:grain, bumpMap:grain, bumpScale:.0005, roughness: 0.82 }),
+    dashTop: new THREE.MeshStandardMaterial({ map: dashTex, bumpMap:grain, bumpScale:.0006, roughness: 0.78, metalness: 0.06 }),
     trim: new THREE.MeshStandardMaterial({ color: 0x242832, roughness: 0.5, metalness: 0.25 }),
-    roof: new THREE.MeshStandardMaterial({ color: 0x1a1c23, roughness: 0.95 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x21232a, map:grain, roughness: 0.95 }),
     wheel: new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.68 }),
     dials: new THREE.MeshBasicMaterial({ map: instrumentTexture() }),
     wiper: new THREE.MeshStandardMaterial({ color: 0x08090c, roughness: 0.8 }),
@@ -221,6 +223,7 @@ export function createInterior() {
 
   return {
     hood,
+    padding:mats.dash,
     group,
     wheel,
     wiperL,

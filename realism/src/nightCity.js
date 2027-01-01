@@ -124,7 +124,7 @@ export function nightCity(road){
   const material=new THREE.MeshBasicMaterial({map:facades()});
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float shop;\n'+shader.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\n vMapUv.x=(shop+.009+.982*vMapUv.x)/8.;');
+      '#include <uv_vertex>\n vMapUv.x=(shop+.009+.982*vMapUv.x)/8.;\n if(abs(normal.x)>.5)vMapUv.y*=.55;');
   };
   const buildings=new THREE.InstancedMesh(shape,material,32);
   const halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),
