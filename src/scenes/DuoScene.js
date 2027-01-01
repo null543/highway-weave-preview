@@ -40,7 +40,6 @@ export class DuoScene extends DriveScene {
       this.partner.group.shell.add(light);
     }
     this.root.add(this.partner.group);
-    this.placeTrafficCar(this.partner);
     this.radar=el('div','hud-text radar');
     this.dot=el('b');this.you=el('em');
     this.dot.style.background=color;
@@ -52,8 +51,8 @@ export class DuoScene extends DriveScene {
     this.hintEl.textContent='Обгоняйте вместе! Смените полосу и нажмите ⚡';
     this.bestEl.textContent='ВМЕСТЕ';
     this.time=Math.max(0,s.elapsed);
-    this.cockpit.highway.update(1,distance(this.time)-this.gap/2+7,this.cockpit.weather);
-    this.cockpit.update(0,0,this.game.camera,this.playerX,0,0);
+    this.cockpit.update(0,0,this.game.camera,this.playerX,0,0,0,distance(this.time)-this.gap/2+7);
+    this.placeTrafficCar(this.partner);
     this.carsAt(this.time,false,0);
     this.chase.track=this.playerX;
     this.chase.update(this,0);
@@ -189,10 +188,11 @@ export class DuoScene extends DriveScene {
     const closing=this.track.depth.v;
     this.visualSpeed=approach(this.visualSpeed,this.speed,6,dt);
     this.cockpit.time=this.time-Math.min(step,.12);
-    this.cockpit.update(Math.min(step,.12),this.speed,this.game.camera,this.playerX,lean,this.visualSpeed/60,this.boostBlend);
+    // Place road, camera and traffic at the same corrected distance in
+    // one pass, including the first frame after a network interruption.
     const road=this.cockpit.highway;
-    const correction=this.meters-this.gap/2+7-road.scroll;
-    if(Math.abs(correction)>.001)road.update(1,correction,this.cockpit.weather);
+    this.cockpit.update(Math.min(step,.12),this.speed,this.game.camera,this.playerX,
+      lean,this.visualSpeed/60,this.boostBlend,this.meters-this.gap/2+7);
     this.placeTrafficCar(rival);
     rival.group.rollWheels(delta+this.gap-old);
     const heading=Math.atan2(vx,Math.max(24,this.visualSpeed+closing));

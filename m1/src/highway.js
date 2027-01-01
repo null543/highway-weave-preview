@@ -73,46 +73,31 @@ class Ribbon {
 
     this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.frustumCulled = false;
+    this.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    if(uvScale)this.geometry.attributes.uv.setUsage(THREE.DynamicDrawUsage);
+    const normals=new Float32Array(count*3);
+    for(let i=0;i<=segments;i++){
+      const d=-BEHIND+i*(SPAN/segments),o=i*6;
+      this.positions[o+1]=y;
+      this.positions[o+4]=mode==='wall'?yTop:y;
+      this.positions[o+2]=this.positions[o+5]=-d;
+      this.uvs[i*4+2]=1;
+      const n=o+(mode==='wall'?0:1);
+      normals[n]=normals[n+3]=mode==='wall'?-1:1;
+    }
+    this.geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3));
   }
 
-  update(xAt, scroll) {
-    const pos = this.positions;
-    const uv = this.uvs;
-    const step = SPAN / this.segments;
-    const start = -BEHIND;
-
-    for (let i = 0; i <= this.segments; i++) {
-      const d = start + i * step;
-      const x = xAt(d) + this.offsetX;
-      const z = -d;
-      const o = i * 6;
-
-      if (this.mode === 'wall') {
-        pos[o] = x;
-        pos[o + 1] = this.y;
-        pos[o + 2] = z;
-        pos[o + 3] = x;
-        pos[o + 4] = this.yTop;
-        pos[o + 5] = z;
-      } else {
-        pos[o] = x - this.width;
-        pos[o + 1] = this.y;
-        pos[o + 2] = z;
-        pos[o + 3] = x + this.width;
-        pos[o + 4] = this.y;
-        pos[o + 5] = z;
-      }
-
-      const u = i * 4;
-      const v = (d + scroll) * this.uvScale;
-      uv[u] = 0;
-      uv[u + 1] = v;
-      uv[u + 2] = 1;
-      uv[u + 3] = v;
+  update(scroll) {
+    const {positions:p,uvs,curve,uvScale,width,offsetX}=this;
+    for(let i=0;i<curve.length;i++){
+      const x=curve[i]+offsetX;
+      p[6*i]=x-width;
+      p[6*i+3]=x+width;
+      if(uvScale)uvs[i*4+1]=uvs[i*4+3]=(scroll-p[i*6+2])*uvScale;
     }
-
-    this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.attributes.uv.needsUpdate = true;
+    this.geometry.attributes.position.needsUpdate=true;
+    if(uvScale)this.geometry.attributes.uv.needsUpdate=true;
   }
 }
 
@@ -123,7 +108,7 @@ export class Highway {
     scene.add(this.root);
     this.scroll = 0;
     this.ribbons = [];
-    this.xAtBound = (d) => this.xAt(d);
+    this.curves=new Map();
 
     this.matrix = new THREE.Matrix4();
     this.dummy = new THREE.Object3D();
@@ -210,6 +195,9 @@ export class Highway {
 
   addRibbon(options) {
     const ribbon = new Ribbon(options);
+    const n=options.segments;
+    if(!this.curves.has(n))this.curves.set(n,new Float64Array(n+1));
+    ribbon.curve=this.curves.get(n);
     this.root.add(ribbon.mesh);
     this.ribbons.push(ribbon);
     return ribbon;
@@ -227,16 +215,7 @@ export class Highway {
     this.dashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.root.add(this.dashes);
 
-    this.dashD = new Float32Array(count);
-    this.dashLane = new Float32Array(count);
-    let index = 0;
-    for (const laneX of [-LANE_WIDTH, 0, LANE_WIDTH]) {
-      for (let k = 0; k < perLine; k++) {
-        this.dashD[index] = -BEHIND + k * DASH_STEP;
-        this.dashLane[index] = laneX;
-        index++;
-      }
-    }
+    this.perLine=perLine;
   }
 
   buildTrees() {
@@ -342,21 +321,26 @@ export class Highway {
     this.updateTunnel();
     this.updateBay(s,this.clock);
 
-    for (const ribbon of this.ribbons) ribbon.update(this.xAtBound, this.scroll);
-
-    // Lane dashes: each one walks back towards the car, then wraps ahead.
-    const travel = speed * dt;
-    for (let i = 0; i < this.dashD.length; i++) {
-      let d = this.dashD[i] - travel;
-      if (d < -BEHIND || d >= AHEAD) d -= SPAN*Math.floor((d+BEHIND)/SPAN);
-      this.dashD[i] = d;
-
-      const x = this.xAt(d) + this.dashLane[i];
-      this.matrix.makeRotationY(-Math.atan(this.slopeAt(d)));
-      this.matrix.setPosition(x, 0.018, -d);
-      this.dashes.setMatrixAt(i, this.matrix);
+    for(const [segments,curve] of this.curves){
+      const step=SPAN/segments;
+      for(let i=0;i<=segments;i++)curve[i]=this.xAt(-BEHIND+i*step);
     }
-    this.dashes.instanceMatrix.needsUpdate = true;
+    for(const ribbon of this.ribbons)ribbon.update(this.scroll);
+
+    // All three dashed lines share the same heading. Derive their phase
+    // from absolute distance so long runs and replay seeks cannot drift.
+    const phase=this.scroll-Math.floor(this.scroll/DASH_STEP)*DASH_STEP;
+    for(let i=0;i<this.perLine;i++){
+      const d=-BEHIND+(i+1)*DASH_STEP-phase;
+      const x=this.xAt(d);
+      this.matrix.makeRotationY(-Math.atan(this.slopeAt(d)));
+      for(let lane=0;lane<3;lane++){
+        this.matrix.setPosition(x+(lane-1)*LANE_WIDTH,.018,-d);
+        this.dashes.setMatrixAt(i+lane*this.perLine,this.matrix);
+      }
+    }
+    this.dashes.instanceMatrix.needsUpdate=true;
+    const travel=speed*dt;
 
     // Trees.
     for (let i = 0; i < TREE_COUNT; i++) {

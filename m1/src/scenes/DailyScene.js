@@ -1,7 +1,7 @@
 import {DriveScene} from './DriveScene.js';
 import {LANES} from '../highway.js';
 import {el} from '../ui.js';
-import {profile,save} from '../profile.js';
+import {profile,save,recordRun} from '../profile.js';
 import {unlock,motor,effect} from '../sound.js';
 import {haptic} from '../haptics.js';
 
@@ -55,6 +55,8 @@ export function openDaily(game,invite){
 export class DailyScene extends DriveScene {
   constructor(game,target=0){
     super(game);
+    // This mode goes directly to its result card, including on impact.
+    this.replayEnabled=false;
     this.day=today();
     this.target=target;
     this.seed=Math.imul(Date.parse(this.day)/86400000,2654435761)>>>0;
@@ -112,12 +114,15 @@ export class DailyScene extends DriveScene {
   }
   crash(){this.finish(false)}
   finish(won){
+    if(this.done)return;
     this.done=true;
     this.state='result';
     motor(0);
     haptic(won?'start':'impact');
     effect(won?'charge':'impact');
     this.mileage.track(this.meters,true);
+    recordRun({topSpeed:this.topSpeed,rainMeters:this.rainMeters,nightMeters:this.nightMeters,
+      closePasses:this.closePasses});
     const p=profile(),score=this.score(),best=p.day===this.day?p.best:0;
     if(score>best)save({day:this.day,best:score});
     const result=this.target?score>this.target?'Вызов пройден!':score===this.target?'Ничья':'До победы ещё '+(this.target-score+1)+' очк.':

@@ -115,8 +115,13 @@ export class SceneManager {
       const scene=this.scene;
       if(!scene)return;
       if(scene===this.lastScene && (scene.constructor===this.menu || scene.state==='paused' || scene.done || scene.frozen))return;
+      const waiting=scene.state==='waiting';
+      const unchanged=scene===this.lastScene;
       this.lastScene=scene;
       scene.update(dt);
+      // The room still polls and updates its DOM countdown. Its 3D world
+      // remains stationary while waiting for the other seat.
+      if(waiting&&unchanged&&scene.state==='waiting'&&this.scene===scene)return;
       if(dt>0 && scene===this.scene && typeof this.renderer.setPixelRatio==='function')this.adaptDpr(dt);
       this.renderer.render(this.scene.root,this.camera);
     });

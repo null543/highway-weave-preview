@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DriveScene } from './DriveScene.js';
-import { WeaveTraffic } from '../weave.js';
+import { WeaveTraffic, touches } from '../weave.js';
 import { LANES } from '../highway.js';
 import { Ride } from '../ride.js';
 import { softDiscTexture } from '../textures.js';
@@ -12,6 +12,11 @@ import { iconDataURI } from '../icons.js';
 
 function setText(node,value){
   if(node.textContent!==value)node.textContent=value;
+}
+
+function fill(node,percent){
+  const width=Math.round(percent)+'%';
+  if(node.style.width!==width)node.style.width=width;
 }
 
 function checkpointBanner() {
@@ -140,6 +145,19 @@ export class TimeAttackScene extends DriveScene {
       super.update(dt);
       return;
     }
+    // Resolve the deadline inside the frame. Only a checkpoint actually
+    // reached before expiry can extend the run.
+    if(this.timeLeft<dt){
+      const remaining=dt-this.timeLeft,sector=this.sector;
+      if(this.timeLeft<=0){this.finishTimeUp();return}
+      this.advanceTimed(this.timeLeft);
+      if(this.state==='playing'&&sector!==this.sector)this.advanceTimed(remaining);
+      return;
+    }
+    this.advanceTimed(dt);
+  }
+
+  advanceTimed(dt){
     super.update(dt);
     if (this.state !== 'playing') return;
 
@@ -170,7 +188,7 @@ export class TimeAttackScene extends DriveScene {
     }
 
     const progress = THREE.MathUtils.clamp((this.meters - this.sectorStart) / Math.max(1, this.sectorLength), 0, 1);
-    if (this.cpFill) this.cpFill.style.width = `${Math.round(progress * 100)}%`;
+    fill(this.cpFill,progress * 100);
     if (this.cpTitle) {
       setText(this.cpTitle,`СЕКТОР ${this.sector + 1} · ${Math.max(0, Math.round(d))} м · ${this.timeLeft.toFixed(1)} с`);
     }
@@ -247,9 +265,17 @@ export class HardcoreScene extends DriveScene {
   spawnPads() {}
 
   closePass(x, side, gap = Infinity) {
+    const previous=this.lastPass;
     super.closePass(x, side, gap);
+    // Passing both sides of one gap counts as one manoeuvre.
+    if(this.lastPass===previous)return;
     this.streak = this.combo > 1 ? Math.min(12, (this.streak || 1) + 1) : 1;
-    if (this.streak >= 4) this.bonus += 20 * this.streak;
+    if(this.streak>=4){
+      const extra=20*this.streak;
+      this.bonus+=extra;
+      this.lastPass.reward+=extra;
+      this.notice.textContent='СЕРИЯ ×'+this.streak+'  +'+this.lastPass.reward;
+    }
     if (gap >= 0 && gap <= 0.36) this.addTurbo(0.06);
   }
 
@@ -267,9 +293,9 @@ export class HardcoreScene extends DriveScene {
 }
 
 const PACES = [
-  { speed: 39, label: 'КРУИЗ · 140' },
-  { speed: 58, label: 'СПОРТ · 210' },
-  { speed: 76, label: 'ВАНГАН · 275' }
+  { speed: 140/3.6, label: 'КРУИЗ · 140' },
+  { speed: 210/3.6, label: 'СПОРТ · 210' },
+  { speed: 275/3.6, label: 'ВАНГАН · 275' }
 ];
 
 // Mode 3: Free Highway Cruise (clean HUD, selectable pace presets, real collisions).
@@ -293,11 +319,7 @@ export class CruiseScene extends DriveScene {
     this.paceButton = el('button', 'cruise-pace', PACES[this.paceIndex].label);
     this.paceButton.type = 'button';
     this.paceButton.setAttribute('aria-label', 'Сменить темп круиза');
-    this.paceButton.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.cyclePace();
-    });
+    this.paceButton.onclick=()=>this.cyclePace();
     document.getElementById('hud').append(this.paceButton);
     this.keys.onPress(['KeyT'], () => this.cyclePace());
   }
@@ -360,7 +382,9 @@ function laneSideClear(traffic, car, laneX, playerX) {
     if (!c.active || c.smashed) continue;
     if (Math.abs(c.lateral - laneX) < 1.95 && Math.abs(c.d - car.d) < 7.5) return false;
   }
-  if (Math.abs(car.d) < 5.5 && Math.abs(laneX - playerX) < 1.95) return false;
+  if(Math.abs(laneX-playerX)<1.95 &&
+     (Math.abs(car.d)<6 || Math.abs(car.d+car.rate)<6))return false;
+  if(Math.abs(car.d)<5.5 && (laneX-playerX)*(car.lateral-playerX)<0)return false;
   return true;
 }
 
@@ -384,24 +408,38 @@ function stepRivalCar(car, { traffic, playerX, playerSpeed, targetSpeed, road, d
     car.braking = false;
   }
 
+  car.beforeD=car.d;
+  car.beforeX=car.lateral;
+  const aligned=Math.abs(car.lateral-playerX)<1.9;
   const curInfo = laneClearance(traffic, car, LANES[car.lane]);
   let desiredSpeed = targetSpeed;
-  if (curInfo.minGap < 22) {
+  const closing=Math.max(0,playerSpeed+car.rate-curInfo.aheadSpeed);
+  if(curInfo.minGap < Math.max(car.braking?26:22,closing*.85+7)){
     desiredSpeed = Math.min(desiredSpeed, Math.max(18, curInfo.aheadSpeed + 1.5));
     car.braking = true;
   } else {
     car.braking = false;
   }
 
-  const targetRate = THREE.MathUtils.clamp(desiredSpeed - playerSpeed, -11, 9);
+  // A pursuit car can follow close enough to apply pressure without
+  // driving through a player who has been holding a steady line.
+  let targetRate = THREE.MathUtils.clamp(desiredSpeed - playerSpeed, -11, 9);
+  if(aligned&&car.d<=-3.6){
+    targetRate=Math.min(targetRate,Math.max(0,(-car.d-5.15)*1.65));
+    if(car.rate>targetRate+.5)car.braking=true;
+  }
+  if(aligned&&car.d>=3.6&&targetSpeed>=playerSpeed-2){
+    targetRate=Math.max(targetRate,Math.min(0,(5.15-car.d)*1.65));
+  }
   car.rate += THREE.MathUtils.clamp(targetRate - car.rate, -dt * 9, dt * 9);
   car.d = THREE.MathUtils.clamp(car.d + car.rate * dt, -26, 30);
 
   car.laneCooldown = Math.max(0, car.laneCooldown - dt);
   if (car.shiftT >= 1 && car.laneCooldown <= 0) {
     let nextLane = car.lane;
-    if (curInfo.minGap < 34) {
-      let bestGap = curInfo.minGap + 9;
+    const passing=aligned&&car.d< -4&&car.d> -16&&targetSpeed>playerSpeed+1;
+    if (curInfo.minGap < Math.max(34,closing*1.35+9)||passing) {
+      let bestGap = passing?22:curInfo.minGap+9;
       for (const step of [-1, 1]) {
         const idx = car.lane + step;
         if (idx < 0 || idx >= LANES.length) continue;
@@ -412,7 +450,7 @@ function stepRivalCar(car, { traffic, playerX, playerSpeed, targetSpeed, road, d
           nextLane = idx;
         }
       }
-    } else if (huntPlayer && curInfo.minGap > 42 && Math.abs(LANES[car.lane] - playerX) > 2.2) {
+    } else if (huntPlayer && Math.abs(car.d)>12 && curInfo.minGap > 42 && Math.abs(LANES[car.lane] - playerX) > 2.2) {
       const dir = playerX > LANES[car.lane] ? 1 : -1;
       const idx = car.lane + dir;
       if (idx >= 0 && idx < LANES.length && laneSideClear(traffic, car, LANES[idx], playerX)) {
@@ -535,7 +573,8 @@ export class DuelScene extends DriveScene {
     this.stageTime += dt;
     const boss = this.boss;
     const cfg = BOSSES[this.stage % BOSSES.length];
-    const targetSpeed = this.baseSpeed + cfg.delta + Math.sin(this.time * 0.5) * 1.8;
+    if(boss.d>=-1)this.regroup=false;
+    const targetSpeed = this.baseSpeed + (this.regroup?8:cfg.delta+Math.sin(this.time*.5)*1.8);
     const bossSpeed = stepRivalCar(boss, {
       traffic: this.traffic,
       playerX: this.playerX,
@@ -548,9 +587,14 @@ export class DuelScene extends DriveScene {
     boss.group.rotation.y -= boss.yaw;
     boss.group.rollWheels(bossSpeed * dt);
     boss.group.suspend(boss.ride.roll, boss.ride.pitch, boss.ride.steer);
-    const brakeMesh = boss.group.getObjectByName('brake');
+    const brakeMesh = boss.brakeMesh??=boss.group.getObjectByName('brake');
     if (brakeMesh) brakeMesh.visible = !!boss.braking;
     if (boss.tailGlow) boss.tailGlow.opacity = boss.braking ? 0.96 : 0.55;
+
+    if(touches(this.beforeX-boss.beforeX,this.playerX-boss.lateral,boss.beforeD,boss.d,1.62,3.6,3.6)){
+      this.crash(boss);
+      return;
+    }
 
     // Slipstream behind the rival charges nitro to set up an overtake.
     if (boss.d > 3 && boss.d < 22 && Math.abs(boss.lateral - this.playerX) < 1.9) {
@@ -558,13 +602,13 @@ export class DuelScene extends DriveScene {
     }
 
     // Fair SP bars: ahead drains boss, far behind drains player only after opening grace period.
-    if (boss.d < -1.0) {
+    if (!this.regroup && boss.d < -1.0) {
       this.bossSP = Math.max(0, this.bossSP - (10 + Math.min(18, (-boss.d) * 0.95)) * dt);
     } else if (this.stageTime > 4 && boss.d > 22) {
       this.playerSP = Math.max(0, this.playerSP - (4.5 + (boss.d - 22) * 0.5) * dt);
     }
-    if (this.youFill) this.youFill.style.width = `${Math.round(this.playerSP)}%`;
-    if (this.bossFill) this.bossFill.style.width = `${Math.round(this.bossSP)}%`;
+    fill(this.youFill,this.playerSP);
+    fill(this.bossFill,this.bossSP);
     setText(this.coinsEl,`ПОБЕД · ${this.wins} · ${boss.d < 0 ? '+' : ''}${Math.round(-boss.d)} м`);
 
     if (this.bossSP <= 0) {
@@ -575,10 +619,9 @@ export class DuelScene extends DriveScene {
       this.bonus += reward;
       this.playerSP = Math.min(100, this.playerSP + 35);
       this.bossSP = 100;
-      boss.d = 12;
-      boss.rate = 0;
-      boss.shiftT = 1;
-      boss.fromX = boss.toX = boss.lateral;
+      // Keep the car on its trajectory. Start draining the next SP bar
+      // only once the challenger has caught up.
+      this.regroup=boss.d< -1;
       this.applyBoss(this.stage);
       this.addTurbo(0.5);
       haptic('charge');
@@ -588,10 +631,6 @@ export class DuelScene extends DriveScene {
     } else if (this.playerSP <= 0) {
       this.finishDuelLost();
       return;
-    }
-
-    if (Math.abs(boss.d) < 3.6 && Math.abs(boss.lateral - this.playerX) < 1.62) {
-      this.crash(boss);
     }
   }
 
@@ -692,7 +731,7 @@ export class SpeedTrapScene extends DriveScene {
   get arcade() { return true; }
 
   targetKmh() {
-    return Math.min(310, 175 + this.trapIndex * 18);
+    return Math.min(310, 170 + this.trapIndex * 18);
   }
 
   create() {
@@ -722,6 +761,7 @@ export class SpeedTrapScene extends DriveScene {
 
   update(dt) {
     if (this.state === 'result') return;
+    const previousSpeed=this.speed,previousMeters=this.meters;
     super.update(dt);
     if (this.state !== 'playing') return;
 
@@ -734,10 +774,13 @@ export class SpeedTrapScene extends DriveScene {
       this.cameraGate.rotation.y = -Math.atan(road.slopeAt(d));
     }
 
-    setText(this.coinsEl,`РАДАР #${this.trapIndex + 1} · ЦЕЛЬ ${this.targetKmh()} км/ч · ${Math.max(0, Math.round(d))} м`);
+    setText(this.coinsEl,`РАДАР ${this.trapIndex+this.strikes+1} · ${this.targetKmh()} км/ч · ${Math.max(0,Math.round(d))} м · ${this.strikes}/2`);
 
     if (this.meters >= this.nextTrap) {
-      const kmh = Math.round(this.speed * 3.6);
+      // Measure at the line, not at the end of a delayed render frame.
+      const offset=this.nextTrap-previousMeters;
+      const fraction=offset>0?offset/(this.meters-previousMeters):1;
+      const kmh=Math.round(THREE.MathUtils.lerp(previousSpeed,this.speed,fraction)*3.6);
       const target = this.targetKmh();
       this.peakTrapKmh = Math.max(this.peakTrapKmh, kmh);
       if (this.flashOverlay) {
@@ -955,18 +998,24 @@ export class PursuitScene extends DriveScene {
     else patrol.group.rotation.z = patrol.ride.roll;
     patrol.group.brake?.(!!patrol.braking);
 
+    if(touches(this.beforeX-patrol.beforeX,this.playerX-patrol.lateral,patrol.beforeD,patrol.d,1.62,3.6,3.6)){
+      this.crash(patrol);
+      return;
+    }
+
+    if(Math.abs(patrol.d)<9)this.regroup=false;
     if (this.waveTime > 3 && Math.abs(patrol.d) < 6.5 && Math.abs(patrol.lateral - this.playerX) < 2.45) {
       this.busted = Math.min(100, this.busted + (14 + this.heat * 2.5) * dt);
       this.escape = Math.max(0, this.escape - 6 * dt);
     } else {
       this.busted = Math.max(0, this.busted - 9 * dt);
-      if (patrol.d < -9 || patrol.d > 20) {
+      if (!this.regroup && (patrol.d < -9 || patrol.d > 20)) {
         this.escape = Math.min(100, this.escape + (10 + Math.min(14, Math.abs(patrol.d) * 0.5)) * dt);
       }
     }
 
-    if (this.escapeFill) this.escapeFill.style.width = `${Math.round(this.escape)}%`;
-    if (this.bustedFill) this.bustedFill.style.width = `${Math.round(this.busted)}%`;
+    fill(this.escapeFill,this.escape);
+    fill(this.bustedFill,this.busted);
     setText(this.coinsEl,`ОТРЫВОВ · ${this.evades} · ★${this.heat}`);
 
     if (this.escape >= 100) {
@@ -977,10 +1026,7 @@ export class PursuitScene extends DriveScene {
       this.bonus += reward;
       this.escape = 0;
       this.busted = 0;
-      patrol.d = -15;
-      patrol.rate = 0;
-      patrol.shiftT = 1;
-      patrol.fromX = patrol.toX = patrol.lateral;
+      this.regroup=true;
       this.addTurbo(0.45);
       haptic('charge');
       effect('charge');
@@ -990,10 +1036,6 @@ export class PursuitScene extends DriveScene {
     } else if (this.busted >= 100) {
       this.finishBusted();
       return;
-    }
-
-    if (Math.abs(patrol.d) < 3.6 && Math.abs(patrol.lateral - this.playerX) < 1.62) {
-      this.crash(patrol);
     }
   }
 

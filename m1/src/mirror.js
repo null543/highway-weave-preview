@@ -24,6 +24,17 @@ export class RearView {
     cabin.add(this.frame);
     this.timer=1;
     this.cars=new Map();
+    this.ordered=[];
+    this.centers=new Float32Array(32);
+    this.skyline=document.createElement('canvas');
+    this.skyline.width=492;this.skyline.height=48;
+    const g=this.skyline.getContext('2d');
+    for(let i=-3;i<38;i++){
+      const x=i*12+36,top=18+12*Math.sin(i*37);
+      g.fillStyle='#1f2944';g.fillRect(x,top,13,48-top);
+      g.fillStyle='#ffcb8977';
+      for(let y=top+3;y<44;y+=7)g.fillRect(x+2,y,6,2);
+    }
   }
   update(run,dt){
     const {cockpit,playerX,traffic}=run;
@@ -31,10 +42,13 @@ export class RearView {
     const tall=THREE.MathUtils.clamp((1.1-run.game.camera.aspect)/.65,0,1);
     this.frame.position.set(.03-.254*tall,1.336+.145*tall,-.535);
     this.frame.rotation.y=-.32+.25*tall;
+    // Carry fractional frames so a 50 Hz display still samples at 30 Hz.
+    this.elapsed=(this.elapsed||0)+dt;
     this.timer+=dt;
     if(this.timer<1/30-1e-6)return;
-    const elapsed=this.timer;
-    this.timer=0;
+    const elapsed=this.elapsed;
+    this.elapsed=0;
+    this.timer=this.timer>.1?0:Math.max(0,this.timer-1/30);
     // Keep passed cars receding briefly after the forward traffic pool reuses them.
     for(const [car,view] of this.cars){
       view.d-=elapsed*view.closing;
@@ -69,24 +83,30 @@ export class RearView {
     sky.addColorStop(1,tube?'#717985':s.skyHorizon.getStyle());
     g.fillStyle=sky;g.fillRect(0,0,384,104);
     if(!tube&&bayOffset(road.scroll)<0){
-      for(let i=-3;i<38;i++){
-        const x=i*12+slope*100,top=18+12*Math.sin(i*37);
-        g.fillStyle='#1f2944';g.fillRect(x,top,13,48-top);
-        g.fillStyle='#ffcb8977';
-        for(let y=top+3;y<44;y+=7)g.fillRect(x+2,y,6,2);
-      }
+      g.drawImage(this.skyline,slope*100-36,0);
     }
     const line=(x,y,X,Y,w,color)=>{
       g.strokeStyle=color;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke();
     };
     g.fillStyle='#242937';g.fillRect(0,47,384,60);
-    for(let d=62;d>0;d-=2){
-      const k=scale(d),x=center(d),y=ground(d);
-      const K=scale(d-2),X=center(d-2),Y=ground(d-2);
-      for(const side of [-1,1]){
-        line(x+side*4.58*k,y,X+side*4.58*K,Y,.09*k,'#ccd5e2');
-        line(x+side*5.8*k,y-.55*k,X+side*5.8*K,Y-.55*K,.34*k,'#707a88');
+    // Four filled strips replace 124 separately stroked segments.
+    const centers=this.centers;
+    for(let i=0;i<32;i++)centers[i]=center(i*2);
+    const strip=(offset,width,height)=>{
+      g.beginPath();
+      for(let i=31;i>=0;i--){
+        const k=scale(i*2);
+        g.lineTo(centers[i]+(offset-width)*k,44+(1.35-height)*k);
       }
+      for(let i=0;i<32;i++){
+        const k=scale(i*2);
+        g.lineTo(centers[i]+(offset+width)*k,44+(1.35-height)*k);
+      }
+      g.fill();
+    };
+    for(const side of [-1,1]){
+      g.fillStyle='#ccd5e2';strip(side*4.58,.16,0);
+      g.fillStyle='#707a88';strip(side*5.8,1.21,.55);
     }
     for(let d=(road.scroll+24)%12;d<60;d+=12){
       for(const l of [-2.4,0,2.4])line(center(d)+l*scale(d),ground(d),
@@ -105,7 +125,10 @@ export class RearView {
         }
       }
     }
-    for(const car of [...this.cars.values()].sort((a,b)=>a.d-b.d)){
+    this.ordered.length=0;
+    for(const car of this.cars.values())this.ordered.push(car);
+    this.ordered.sort((a,b)=>a.d-b.d);
+    for(const car of this.ordered){
       const d=-car.d;
       this.drawCar(center(d)+car.x*scale(d),ground(d),scale(d),car,s.wet);
     }

@@ -91,13 +91,14 @@ export class Cockpit {
 
   /// `xRel` is the car's sideways offset from the centre of the road,
   /// `lean` is -1..1 of how hard it is steering, `speedRatio` is 0..1.
-  update(dt, speed, camera, xRel, lean, speedRatio = 0, boost = 0) {
+  update(dt, speed, camera, xRel, lean, speedRatio = 0, boost = 0, roadPosition) {
     this.time += dt;
 
     this.weather.update(dt);
     this.weather.apply(this.root, this.ambient, this.sunLight);
     this.highway.clock=this.time;
-    this.highway.update(dt, speed, this.weather);
+    if(roadPosition===undefined)this.highway.update(dt,speed,this.weather);
+    else this.highway.update(1,roadPosition-this.highway.scroll,this.weather);
     this.tunnelLight();
 
     // The car sits on the centreline of the road and follows its bend.

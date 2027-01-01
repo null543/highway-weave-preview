@@ -140,14 +140,15 @@ export class DriveScene extends Scene {
       depthWrite: false
     });
     this.streakGeo = new THREE.BoxGeometry(0.04, 0.04, 2.4);
-    this.streakList = [];
-    this.streaks = new THREE.Group();
-    for (let i = 0; i < 22; i++) {
-      const bar = new THREE.Mesh(this.streakGeo, this.streakMat);
-      bar.position.set((Math.random() - 0.5) * 14, 0.2 + Math.random() * 3.4, -2 - Math.random() * 70);
-      bar.scale.z = 0.6 + Math.random() * 1.6;
-      this.streaks.add(bar);
-      this.streakList.push(bar);
+    this.streaks=new THREE.InstancedMesh(this.streakGeo,this.streakMat,22);
+    this.streaks.frustumCulled=false;
+    this.streaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const bars=this.streaks.instanceMatrix.array;
+    for(let i=0;i<bars.length;i+=16){
+      bars[i+12]=(Math.random()-.5)*14;
+      bars[i+13]=.2+Math.random()*3.4;
+      bars[i+14]=-2-Math.random()*70;
+      bars[i+10]=.6+Math.random()*1.6;
     }
     this.streaks.visible = false;
     this.root.add(this.streaks);
@@ -353,7 +354,7 @@ export class DriveScene extends Scene {
     if(this.state==='result')return;
     this.chase.update(this,dt);
     this.spray.update(this,this.time,this.chase.car);
-    this.recorder.record(this);
+    if(this.replayEnabled!==false)this.recorder.record(this);
   }
 
   draft(dt){
@@ -440,14 +441,16 @@ export class DriveScene extends Scene {
     this.streaks.visible = this.streakMat.opacity > 0.02;
     if (this.streaks.visible) {
       const travel = this.speed * dt * 1.3;
-      for (const bar of this.streakList) {
-        bar.position.z += travel * (0.6 + bar.scale.z * 0.5);
-        if (bar.position.z > 2) {
-          bar.position.z = -60 - Math.random() * 30;
-          bar.position.x = (Math.random() - 0.5) * 14;
-          bar.position.y = 0.2 + Math.random() * 3.4;
+      const bars=this.streaks.instanceMatrix.array;
+      for(let i=0;i<bars.length;i+=16){
+        bars[i+14]+=travel*(.6+bars[i+10]*.5);
+        if(bars[i+14]>2){
+          bars[i+14]=-60-Math.random()*30;
+          bars[i+12]=(Math.random()-.5)*14;
+          bars[i+13]=.2+Math.random()*3.4;
         }
       }
+      this.streaks.instanceMatrix.needsUpdate=true;
     }
   }
 
@@ -481,22 +484,19 @@ export class DriveScene extends Scene {
   updatePads(dt) {
     for (const pad of this.pads) {
       if (!pad.active) continue;
-      pad.d -= this.speed * dt;
-      if (pad.d < -6) {
-        pad.active = false;
-        pad.mesh.visible = false;
-        continue;
-      }
-      this.placePad(pad);
-
-      if (pad.d < PLAYER_NOSE + 0.8 && pad.d > -1.6 && Math.abs(pad.lateral - this.playerX) < 1.15) {
+      const before=pad.d;
+      pad.d-=this.speed*dt;
+      if(touches((this.beforeX??this.playerX)-pad.lateral,this.playerX-pad.lateral,
+          before,pad.d,1.15,PLAYER_NOSE+0.8,1.6)){
         pad.active = false;
         pad.mesh.visible = false;
         this.addTurbo(0.5);
         haptic('charge');
         effect('charge');
         this.flashScore();
-      }
+      }else if(pad.d< -6){
+        pad.active=pad.mesh.visible=false;
+      }else this.placePad(pad);
     }
   }
 
@@ -584,6 +584,7 @@ export class DriveScene extends Scene {
         car.nearMissed=car.passGap>=0&&Math.abs(x-lateral)<3;
       }else if(!this.arcade&&!car.nearMissed&&Math.abs(along)<2.2&&dx<3){
         car.nearMissed=true;
+        this.closePasses++;
         this.bonus+=25;
         this.flashScore();
       }
@@ -694,16 +695,11 @@ export class DriveScene extends Scene {
   updateCoins(dt) {
     for (const coin of this.coins) {
       if (!coin.active) continue;
-      coin.d -= this.speed * dt;
-      coin.spin += dt * 3.4;
-      if (coin.d < -6) {
-        coin.active = false;
-        coin.group.visible = false;
-        continue;
-      }
-      this.placeCoin(coin);
-
-      if (coin.d < PLAYER_NOSE + 0.4 && coin.d > -1.2 && Math.abs(coin.lateral - this.playerX) < 0.85) {
+      const before=coin.d;
+      coin.spin+=dt*3.4;
+      coin.d-=this.speed*dt;
+      if(touches((this.beforeX??this.playerX)-coin.lateral,this.playerX-coin.lateral,
+          before,coin.d,.85,PLAYER_NOSE+0.4,1.2)){
         coin.active = false;
         coin.group.visible = false;
         this.coinCount++;
@@ -712,7 +708,9 @@ export class DriveScene extends Scene {
         haptic('tick');
         this.flashScore();
         this.flashCoins();
-      }
+      }else if(coin.d< -6){
+        coin.active=coin.group.visible=false;
+      }else this.placeCoin(coin);
     }
   }
 
@@ -800,7 +798,7 @@ export class DriveScene extends Scene {
 
     this.chase.update(this,dt);
     this.spray.update(this,this.time,this.chase.car);
-    this.recorder.record(this);
+    if(this.replayEnabled!==false)this.recorder.record(this);
 
     // A beat of the impact first, then the replay takes over the screen.
     if (this.replayDelay > 0) {

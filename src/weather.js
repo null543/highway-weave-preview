@@ -136,6 +136,9 @@ export class Weather {
   }
 
   playback(a,b,t){
+    // A held weather preset has identical sky samples throughout a replay.
+    // Avoid repainting and uploading the entire skyline on every timer tick.
+    if(this.hold)return;
     lerpState(this.current,a,b,t);
     this.dirty=true;
   }
