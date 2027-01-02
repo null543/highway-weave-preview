@@ -123,7 +123,7 @@ function district(root,blocks){
   const boxes=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),blocks.length*4);
   // One strip of eight panels, indexed by the instance via the atlas offset.
   const plane=new THREE.PlaneGeometry(1,1);
-  const panels=blocks.filter((b,i)=>i%4<2 && i%3!==0);
+  const panels=blocks.filter((b,i)=>i%4<2 && i%3!==0 && i%5!==0);
   const columns=new Float32Array(panels.length);
   for(let i=0;i<columns.length;i++)columns[i]=(i*5)%8;
   plane.setAttribute('column',new THREE.InstancedBufferAttribute(columns,1));
@@ -174,7 +174,7 @@ function district(root,blocks){
       const h=1.5+(i%7)*.7;
       box(b,0,top+h/2,0,8,h,9,0x111524);
       box(b,0,top+h,0,8.1,.24,9.1,tint);
-      if(!isBack&&i%4<2){
+      if(!isBack&&i%4<2&&i%5!==0){
         const height=Math.min(16,b.h-2);
         model.position.set(0,2+height*.5,0);
         model.rotation.y=-side*.64;
@@ -192,7 +192,7 @@ function district(root,blocks){
   boxes.count=count;
   const on=new THREE.Color(0xff2b40),off=new THREE.Color(0x4b101e);
   return (road,s)=>{
-    neon.color.setScalar(.32+.52*s.lamp);
+    neon.color.setScalar(.26+.44*s.lamp);
     for(const part of parts){
       const {block,array,offset}=part;
       array[offset]=block.worldX+part.x;
