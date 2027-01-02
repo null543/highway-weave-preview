@@ -57,6 +57,7 @@ function reflections(night){
 }
 
 // Bake each traffic silhouette once, separating paint, trim and lit lenses.
+const lensOffset=.298,stopOffset=.054,turnOffset=.145;
 function bake(kind) {
   const coupe=kind==='coupe', wagon=kind==='wagon';
   const truck = kind === 'truck', van = kind === 'van'||kind==='cargo',sport=kind==='cross';
@@ -214,7 +215,8 @@ function bake(kind) {
     }
     box(black,0,.345,rear,1.57,.17,.06);
     box(black,0,.8,rear,1.56,.14,.04);
-    if(van||wagon||sport)box(0xff2727,0,van?1.77:sport?1.561:1.482,van?2.08:sport?1.601:1.9,.53,.026,.027,true);
+    if(van||wagon||sport)box(0xff2727,0,van?1.77:sport?1.561:1.482,van?2.08:sport?1.601:1.9,.53,.026,.027,'brake');
+    else box(0xff3527,0,1.017,1.505,.46,.025,.023,'brake');
     if(!van&&!wagon)box(0xff2734,0,.83,rear+.026,1.48,sport?.047:.021,.02,true);
     box(steel,0,.731,rear+.04,.106,.042,.018);
     if(van) box(black,0,1.8,2.04,1.66,.057,.2);
@@ -238,21 +240,26 @@ function bake(kind) {
   finishBody({kind,add,box,shell,w,rear,axles,r,glass});
   const lampY=truck?.64:.8;
   for(const s of [-1,1]) {
-    const x=s*(w-.298);
+    const x=s*(w-lensOffset);
     if(!coupe){
-      box(0xff4632,x,lampY,rear+.078,.385,.121,.016,'brake');
+      // Keep the outer amber chamber visible even when the driver brakes.
+      const stopX=x-s*stopOffset;
+      box(0xff2518,stopX,lampY,rear+.078,.274,.108,.016,'brake');
+      for(const dy of [-.027,.027])
+        box(0xff9680,stopX,lampY+dy,rear+.088,.248,.017,.007,'brake');
       box(0x620817,x,lampY,rear+.028,.425,.153,.065);
-      box(0xff7456,x,lampY+.058,rear+.07,.362,.009,.009,true);
+      box(0xff7456,stopX,lampY+.058,rear+.07,.266,.009,.009,true);
       box(0x8c939a,x,lampY-.083,rear+.048,.428,.009,.016);
       if(sport){
-        for(let j=-1;j<=1;j++)box(0xff3730,x+j*.122,lampY,rear+.066,.078,.115,.018,true);
+        for(let j=-1;j<=1;j++)box(0xe42023,stopX+j*.095,lampY,rear+.066,.078,.115,.018,true);
       }else if(wagon||van){
-        box(0xff3436,x,lampY,rear+.066,.396,.053,.019,true);
+        box(0xe62025,stopX,lampY,rear+.066,.28,.053,.019,true);
       }else{
-        for(const dy of [-.036,.035])box(0xff3436,x,lampY+dy,rear+.066,.39,.025,.018,true);
+        for(const dy of [-.036,.035])box(0xe62025,stopX,lampY+dy,rear+.066,.28,.025,.018,true);
       }
-      box(0x9b451e,x+s*.17,lampY,rear+.067,.044,.099,.02,true);
-      box(0xffac20,x+s*.065,lampY,rear+.09,.31,.14,.035,s<0?'left':'right');
+      const turnX=x+s*turnOffset;
+      box(0x66341c,turnX,lampY,rear+.067,.099,.112,.02,true);
+      box(0xffb323,turnX,lampY,rear+.084,.095,.105,.012,s<0?'left':'right');
     }
     if(!truck){
       box(black,s*(w-.019),.257,0,.044,.058,1.81);
@@ -341,7 +348,7 @@ function bake(kind) {
     }
     surfaces.push({key,g,simple});
   }
-  return {surfaces,w,r};
+  return {surfaces,w,r,rear,lampY};
 }
 
 // Only immutable, untextured geometry is retained between races. The
@@ -363,6 +370,27 @@ export function prepareVehicles(){
   };
   task=window.requestIdleCallback(next);
   return ()=>window.cancelIdleCallback(task);
+}
+
+// Two textured quads share a draw call. Reuse the template geometry
+// across traffic, keeping visibility and turn direction local to each car.
+function lampHalo(name,material,x,y,z,width,height){
+  const pair=x!==0;
+  const geometry=new THREE.PlaneGeometry(width,height,pair?3:1);
+  if(pair){
+    const {position,uv}=geometry.attributes;
+    for(let i=0;i<8;i++){
+      position.setX(i,(i%4<2?-x:x)+(i%2-.5)*width);
+      uv.setX(i,i%2);
+    }
+    // Skip the centre strip spanning the licence plate.
+    geometry.setIndex([0,4,1,4,5,1,2,6,3,6,7,3]);
+  }
+  const halo=new THREE.Mesh(geometry,material);
+  halo.position.set(0,y,z);
+  halo.name=name;
+  halo.visible=false;
+  return halo;
 }
 
 function build(kind,env){
@@ -409,7 +437,26 @@ export class VehicleKit {
   make(kind,id=this.count[kind]++) {
     const model=kind==='sedan'?['sedan','wagon','cross'][id%3]:
       kind==='van'&&id%2===1?'cargo':kind;
-    if(!this.templates.has(model)) this.templates.set(model,build(model,this.env));
+    if(!this.templates.has(model)){
+      const template=build(model,this.env);
+      this.templates.set(model,template);
+      if(kind!=='coupe'){
+        const {w,rear,lampY}=geometry(model);
+        const turnX=w-lensOffset+turnOffset;
+        if(!this.stopGlow){
+          const map=softDiscTexture();
+          const glowMaterial=(color,opacity)=>new THREE.MeshBasicMaterial({map,color,transparent:true,
+            blending:THREE.AdditiveBlending,opacity,depthWrite:false,toneMapped:false});
+          this.stopGlow=glowMaterial(0xff2112,.66);
+          this.indicator=glowMaterial(0xff9209,.86);
+        }
+        template.add(
+          lampHalo('stop-halo',this.stopGlow,w-lensOffset-stopOffset,lampY,rear+.102,1.06,.68),
+          lampHalo('hazard-halo',this.indicator,turnX,lampY,rear+.104,.92,.78),
+          lampHalo('turn-halo',this.indicator,0,lampY,rear+.104,.92,.78)
+        );
+      }
+    }
     const group=this.templates.get(model).clone();
     group.userData.model=model;
     if(this.env){
@@ -462,27 +509,17 @@ export class VehicleKit {
       wheelLOD.addLevel(distant,38,.12);
       group.add(wheelLOD);
       const stop=group.getObjectByName('brake');
-      this.stopGlow??=new THREE.Mesh(new THREE.PlaneGeometry(2.44,.85),
-        new THREE.MeshBasicMaterial({map:softDiscTexture(),color:0xff2514,transparent:true,
-          blending:THREE.AdditiveBlending,opacity:.59,depthWrite:false,toneMapped:false}));
-      const glow=this.stopGlow.clone();
-      glow.position.set(0,kind==='truck'?.64:.8,kind==='truck'?4.06:kind==='van'?2.35:2.16);
-      group.add(glow);
+      const turnX=geometry(model).w-lensOffset+turnOffset;
+      const glow=group.getObjectByName('stop-halo');
       group.brake=on=>{stop.visible=glow.visible=group.braking=on};
       group.brake(false);
       const left=group.getObjectByName('left'),right=group.getObjectByName('right');
-      // Keep the flashing turn signal readable beyond the nearby cars.
-      this.indicator??=new THREE.Mesh(new THREE.PlaneGeometry(1.38,1.08),
-        new THREE.MeshBasicMaterial({map:softDiscTexture(),color:0xff9a0a,transparent:true,
-          blending:THREE.AdditiveBlending,opacity:.88,depthWrite:false,toneMapped:false}));
-      const flare=this.indicator.clone();
-      flare.visible=false;
-      flare.position.set(0,kind==='truck'?.64:.8,kind==='truck'?4.04:kind==='van'?2.34:2.14);
-      group.add(flare);
+      const flare=group.getObjectByName('turn-halo'),both=group.getObjectByName('hazard-halo');
       group.signal=direction=>{
         const hazard=direction===2;
-        flare.visible=!!direction;
-        flare.position.x=hazard?0:direction*(kind==='truck'?.91:kind==='van'?.77:.7);
+        both.visible=hazard;
+        flare.visible=!!direction&&!hazard;
+        flare.position.x=hazard?0:direction*turnX;
         left.visible=hazard||direction<0;
         right.visible=hazard||direction>0;
         group.turn=direction;

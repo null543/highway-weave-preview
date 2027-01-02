@@ -28,15 +28,36 @@ export function driver(group,wheel){
     oval(suede,.013,-.009,.028,.043,.062,.032).rotation.z=side*.32;
     oval(suede,.032,-.046,.059,.044,.042,.044);
     oval(cuff,.014,-.011,.05,.031,.042,.012).rotation.z=side*.32;
-    for(let i=0;i<4;i++){
-      const y=.035-.024*i;
-      curve(suede,.013-i*.0005,[.002,y,.036],[.027,y,.025],[.033,y,-.007],[.019,y,-.031],[-.008,y,-.033]);
-      oval(suede,.002,y,.036,.014,.013,.013);
-      oval(cuff,.031,y,.016,.009,.009,.012);
+    // Scale each cross section along the bend, including the rounded tip.
+    function digit(radii,coords){
+      const path=new THREE.CatmullRomCurve3(coords.map(([x,y,z])=>new THREE.Vector3(side*x,y,z)));
+      const segments=radii.length-1;
+      const geo=new THREE.TubeGeometry(path,segments,1,10,false);
+      const {position,normal}=geo.attributes;
+      const v=new THREE.Vector3();
+      for(let i=0;i<=segments;i++){
+        const center=path.getPointAt(i/segments);
+        for(let j=0;j<=10;j++){
+          const k=i*11+j;
+          v.fromBufferAttribute(normal,k).multiplyScalar(radii[i]*.001).add(center);
+          position.setXYZ(k,v.x,v.y,v.z);
+        }
+      }
+      geo.computeVertexNormals();
+      hand.add(new THREE.Mesh(geo,suede));
     }
-    oval(suede,-.016,.005,.033,.02,.034,.02);
-    curve(suede,.016,[-.021,0,.033],[-.032,.023,.024],[-.027,.049,.008]);
-    oval(suede,-.027,.049,.008,.016,.017,.016);
+    for(let i=0;i<4;i++){
+      const y=.035-.023*i, reach=[0,.003,.001,-.005][i];
+      digit([14,15,14,13,12,12.8,12,11,10,10,9,7,0],
+        [[.006,y,.035],[.026,y,.027],[.033,y,.006],[.029,y,-.016],
+         [.013,y,-.031],[-.012-reach,y+.003,-.029]]);
+    }
+    digit([21,22,20,18,16,14,15,15,14,13,11,8,0],
+      [[.005,-.019,.038],[-.017,.003,.036],[-.03,.026,.025],
+       [-.037,.046,.011],[-.039,.057,-.004]]);
+    for(const y of [.019,.024]){
+      curve(cuff,.00085,[-.035,y,.033],[-.026,y+.003,.043],[-.018,y+.002,.041]);
+    }
     for(const offset of [0,.006]){
       curve(seam,.0016,[-.008,-.034+offset,.058],[.015,-.018+offset,.063],[.029,.013+offset,.058]);
     }

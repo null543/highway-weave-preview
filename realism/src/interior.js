@@ -134,6 +134,16 @@ export function createInterior() {
   ctx.fillStyle = '#d86d42';
   for (let x = 0; x < 512; x += 8) ctx.fillRect(x, 23, 5, 1);
   ctx.fillRect(124, 0, 8, 64);
+  // Grip shadows wrap across the UV seam at three o'clock.
+  for(const x of [16,240,528]){
+    const shadow=ctx.createLinearGradient(x-32,0,x+32,0);
+    shadow.addColorStop(0,'#00000000');
+    shadow.addColorStop(.22,'#020308b8');
+    shadow.addColorStop(.78,'#020308b8');
+    shadow.addColorStop(1,'#00000000');
+    ctx.fillStyle=shadow;
+    ctx.fillRect(x-32,0,64,64);
+  }
   const skin = new THREE.CanvasTexture(leather);
   skin.colorSpace = THREE.SRGBColorSpace;
   mount(rimGeo, new THREE.MeshStandardMaterial({ map: skin, roughness: 0.64 }));

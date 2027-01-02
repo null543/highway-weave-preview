@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Highway Weave · Сигналы трафика</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090e17;color:#edf2f7;font:15px system-ui;display:grid;place-items:center;min-height:100svh}
+main{width:min(94vw,480px);padding:14px 0}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+strong{font-size:13px;font-style:italic;letter-spacing:1px}
+figure{position:relative;margin:12px auto;width:min(100%,34svh);aspect-ratio:390/844;overflow:hidden;border-radius:12px;--pos:48%;background:#121c29}
+img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#after{clip-path:inset(0 0 0 var(--pos))}
+input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+i{position:absolute;left:var(--pos);height:100%;width:2px;background:#fff9}
+i:after{content:"↔";position:absolute;top:50%;transform:translate(-50%,-50%);background:#fff;color:#161d25;font:24px/36px system-ui;width:36px;border-radius:50%;text-align:center}
+b{position:absolute;top:12px;left:10px;font-size:12px;background:#080e1dc9;padding:5px 9px;border-radius:6px}
+b+b{left:auto;right:10px}
+button,a{font:600 14px system-ui;text-decoration:none;color:inherit;padding:10px 12px;border:0;border-radius:9px;background:#202937;cursor:pointer}
+a{background:#ffcf59;color:#111927}
+footer{justify-content:center}
+p{text-align:center;color:#acbacd;font-size:13px}
+figure:focus-within{outline:2px solid #ffcf59}
+
+main{width:min(96vw,980px)}
+figure{aspect-ratio:844/390;width:min(100%,calc((100svh - 155px)*2.164))}
+figure.tall{aspect-ratio:390/844;width:min(100%,32svh)}
+button[aria-pressed=true]{background:#ffe0a2;color:#1a1109}
+@media(max-width:630px){figure{width:100%}footer{flex-wrap:wrap}button,a{font-size:13px;padding:8px}strong{font-size:11px}}
+@media(max-height:500px){main{padding:4px 0}figure{margin:4px auto;width:min(100%,calc((100svh - 94px)*2.164))}p{display:none}header,footer{max-width:680px;margin:auto}}
+</style>
+<main><header><strong>HIGHWAY WEAVE</strong><a href="../?view=cockpit&amp;v=lamps1">Играть из салона</a></header>
+<figure><img id="before" src="lamp1-0.png" alt="Старые фонари"><img id="after" src="lamp2-0.png" alt="Новые фонари"><b>Было</b><b>Стало</b><i></i><input aria-label="Сдвинуть границу сравнения" type="range" min="0" max="100" value="48"></figure>
+<footer><button aria-pressed="true">Габариты</button><button aria-pressed="false">Тормоз</button><button aria-pressed="false">Аварийка</button><button aria-pressed="false">Поворот</button></footer>
+<p>Передвинь разделитель по кадру. Тестовая сцена с одинаковой камерой. В последних двух кадрах машины также тормозят.</p>
+</main>
+<script>
+const frame=document.querySelector('figure'),buttons=document.querySelectorAll('button')
+document.querySelector('input').oninput=e=>frame.style.setProperty('--pos',e.target.value+'%')
+let request=0
+buttons.forEach((b,index)=>b.onclick=async()=>{
+  const token=++request
+  const pair=[1,2].map(n=>{const img=new Image();img.src='lamp'+n+'-'+index+'.png';return img})
+  await Promise.all(pair.map(img=>img.decode()))
+  if(token!==request)return
+  buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))
+  Array.from(document.images).forEach((img,i)=>img.src=pair[i].src)
+})
+</script></html>
