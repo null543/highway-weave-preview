@@ -107,6 +107,8 @@ export class Cockpit {
     const wheel=this.interior.wheel.rotation;
     wheel.z+=(-lean*.62-ride.steer*10-wheel.z)*-Math.expm1(-20*dt);
     this.power.update(dt,speed*3.6,boost);
+    // Refresh the shared lamp phase before the cabin evaluates its glints.
+    this.highway.light.update(this.highway,this.weather.current,xRel,this.glance);
     if(this.cabin.visible){
       if(!this.driveDisplay)this.driveDisplay=fitSportCabin(this.interior,this.highway);
       this.driveDisplay(dt,speed*3.6,this.time,this.power,boost,!!this.blindLeft,this.portrait);
@@ -134,7 +136,6 @@ export class Cockpit {
       this.glass.previous=sweep;
     }
 
-    this.highway.light.update(this.highway,this.weather.current,xRel,this.glance);
 
     if(this.cabin.visible){
       this.sky.rain.position.z=0;
@@ -227,6 +228,21 @@ function fitSportCabin(interior, highway) {
     parent.add(mesh);
     return mesh;
   }
+  function frame(parent,w,h,r,t,x,y,z,mat) {
+    const outline = (p, a, b, radius) => {
+      p.moveTo(-a+radius,-b); p.lineTo(a-radius,-b);
+      p.quadraticCurveTo(a,-b,a,-b+radius); p.lineTo(a,b-radius);
+      p.quadraticCurveTo(a,b,a-radius,b); p.lineTo(-a+radius,b);
+      p.quadraticCurveTo(-a,b,-a,b-radius); p.lineTo(-a,-b+radius);
+      p.quadraticCurveTo(-a,-b,-a+radius,-b);
+    };
+    const shape = new THREE.Shape();
+    outline(shape,w/2,h/2,r);
+    const hole = new THREE.Path();
+    outline(hole,w/2-t,h/2-t,Math.max(.002,r-t));
+    shape.holes.push(hole);
+    return put(parent,new THREE.ExtrudeGeometry(shape,{depth:.004,bevelSize:.0011,bevelThickness:.0011,bevelSegments:2,curveSegments:5}),mat,x,y,z);
+  }
   const box = (w,h,d) => new THREE.BoxGeometry(w,h,d);
   const panel = new THREE.Group();
   group.add(panel);
@@ -288,6 +304,16 @@ function fitSportCabin(interior, highway) {
   panel.rotation.x=-.24;
   metal.emissive.setHex(0x282522);
   metal.roughness=.32;
+  // A narrow specular ribbon on the rim follows the same lamp phase as the road.
+  const glintMat=new THREE.MeshBasicMaterial({color:0xffe0b0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
+  const glint=new THREE.Mesh(new THREE.TorusGeometry(.1805,.0016,4,28,.46),glintMat);
+  glint.position.z=.0212;
+  glint.renderOrder=6;
+  glint.visible=false;
+  const glintFrame=new THREE.Group();
+  glintFrame.add(glint);
+  group.add(glintFrame);
+  const rimDark=new THREE.Color(0x0b0705),rimWarm=new THREE.Color(0x4a2e16),glintWhite=new THREE.Color(0xffffff);
   for(const part of group.children) {
     if(!part.isMesh) continue;
     const {x,y,z}=part.position;
@@ -334,8 +360,6 @@ function fitSportCabin(interior, highway) {
   wing.rotation.y=.46;
 
   wing.rotation.x=-.14;
-  const uv=wing.geometry.attributes.uv;
-  for(let i=0;i<uv.count;i++)uv.setX(i,.02+uv.getX(i)*.47);
   const bsmMat=new THREE.MeshBasicMaterial({color:0x2b1d0c});
   put(group,box(.018,.016,.004),bsmMat,-.893,1.098,-.612);
   const bsmOff=new THREE.Color(0x2b1d0c),bsmOn=new THREE.Color(0xffaa24);
@@ -402,16 +426,17 @@ function fitSportCabin(interior, highway) {
   const keys=new THREE.MeshBasicMaterial({map:switches});
   for(const side of [-1,1]) {
     const x=side*.114;
-    trim(wheel,.087,.04,.012,x,.001,.017,metal);
-    trim(wheel,.084,.037,.01,x,.001,.022,black);
-    put(wheel,new THREE.PlaneGeometry(.075,.029),keys,x,.001,.026);
+    // A real surround leaves the labelled key pad recessed behind a chamfered lip.
+    put(wheel,new THREE.PlaneGeometry(.076,.031),black,x,.001,.0208);
+    frame(wheel,.087,.04,.012,.0055,x,.001,.017,metal);
+    put(wheel,new THREE.PlaneGeometry(.072,.027),keys,x,.001,.0223);
     put(wheel,new THREE.TorusGeometry(.018,.002,8,36),metal,side*.083,-.048,.024);
     put(wheel,new THREE.CircleGeometry(.017,32),black,side*.083,-.048,.024);
     put(wheel,new THREE.TorusGeometry(.013,.0014,6,32,4.7),light,side*.083,-.048,.026).rotation.z=-.78;
   }
   put(wheel,new THREE.TorusGeometry(.061,.0024,8,64),metal,0,-.005,.023);
   put(wheel,new THREE.TorusGeometry(.056,.0009,6,64),graphite,0,-.005,.028);
-  for(const child of wheel.children) if(child.material?.map && child.material!==keys){
+  for(const child of wheel.children) if(child.material?.map && child.material!==keys && child.material!==interior.rimMaterial){
     child.material.emissive.setHex(0x16181b); child.material.roughness=.48;
     child.material.bumpMap=child.material.map; child.material.bumpScale=.00035;
   }
@@ -467,6 +492,11 @@ function fitSportCabin(interior, highway) {
       panel.position.x=-.3-.19*panel.scale.x*portrait;
     }
     followHands();
+    glintFrame.position.copy(wheel.position);
+    glintFrame.rotation.set(wheel.rotation.x,0,0);
+    glintFrame.scale.copy(wheel.scale);
+    const lamp=highway?.light?.cabin;
+    const wash=Math.max(0,Math.min(1,lamp?.wash??Math.min(1,(highway?.wash?.intensity||0)/63)));
     const pulse=Math.sin(Math.PI*shift/.32);
     paddles[0].rotation.x=previous>gear?pulse*.32:0;
     paddles[1].rotation.x=previous<gear?pulse*.32:0;
@@ -489,9 +519,19 @@ function fitSportCabin(interior, highway) {
     shiftLeds.instanceColor.needsUpdate=true;
     const washLight=highway?.wash;
     if(washLight){
-      const level=Math.min(1,(washLight.intensity||0)/63)*.17;
+      const level=wash*.17;
       metal.emissive.copy(metalBase).lerp(washLight.color,level);
+      glintMat.color.copy(washLight.color).lerp(glintWhite,.24);
     }
+    const rim=interior.rimMaterial;
+    if(rim){
+      rim.roughness=.6-.14*wash;
+      rim.emissive.copy(rimDark).lerp(rimWarm,wash*.72);
+    }
+    const lampPhase=(lamp?.phase||0)/(lamp?.step||18);
+    glint.visible=wash>.015;
+    glint.rotation.z=Math.PI*.5+(lampPhase-.5)*.9;
+    glintMat.opacity=wash*(.13+.08*(.5+.5*Math.cos(lampPhase*Math.PI*2)));
     if(time<nextDraw) return;
     nextDraw=time+.04;
     const isBoost=boost>.2;

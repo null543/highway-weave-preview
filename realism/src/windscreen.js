@@ -13,18 +13,25 @@ export function wiped(x,y,pivots,previous,current){
 
 function bead(){
   const c=document.createElement('canvas');
-  c.width=c.height=32;
+  c.width=c.height=64;
   const g=c.getContext('2d');
-  const fill=g.createRadialGradient(16,16,2,16,16,15);
-  fill.addColorStop(0,'rgba(160,194,228,.04)');
-  fill.addColorStop(.76,'rgba(5,19,39,.32)');
+  const fill=g.createRadialGradient(31,29,2,32,32,29);
+  fill.addColorStop(0,'rgba(170,204,234,.03)');
+  fill.addColorStop(.5,'rgba(22,39,60,.15)');
+  fill.addColorStop(.78,'rgba(5,17,34,.48)');
+  fill.addColorStop(.9,'rgba(141,199,255,.24)');
   fill.addColorStop(1,'rgba(129,195,255,0)');
   g.fillStyle=fill;
-  g.fillRect(0,0,32,32);
+  g.beginPath();g.arc(32,32,30,0,Math.PI*2);g.fill();
   g.lineCap='round';
-  for(const [a,b,width,color] of [[.85,2.1,3,'#a4d5edaa'],[3.8,4.52,4,'#ffffffed']]){
-    g.beginPath();g.arc(16,16,10,a,b);g.lineWidth=width;g.strokeStyle=color;g.stroke();
+  // Dark underside and a crisp upper-left catchlight read as a spherical bead.
+  for(const [a,b,width,color] of [[.82,1.9,5,'#b8e3fb9c'],[3.7,4.46,6,'#ffffffd8'],[3.78,4.15,2.5,'#ffffff']]){
+    g.beginPath();g.arc(32,32,21,a,b);g.lineWidth=width;g.strokeStyle=color;g.stroke();
   }
+  g.fillStyle='#ffffffc8';
+  g.beginPath();g.arc(24,21,3.2,0,Math.PI*2);g.fill();
+  g.strokeStyle='#07142588';g.lineWidth=2;
+  g.beginPath();g.arc(32,33,25,.25,2.7);g.stroke();
   const map=new THREE.CanvasTexture(c);
   map.colorSpace=THREE.SRGBColorSpace;
   return map;
@@ -66,8 +73,18 @@ export class Windscreen{
     const spawn=Math.floor(this.credit);
     this.credit-=spawn;
     for(let i=0;i<spawn&&drops.length<320;i++){
-      drops.push({x:this.random()*1.42-.71,y:this.random()*.63,
-        size:.006+.017*this.random()**2,life:.65+this.random()*1.45});
+      // Condensation gathers near the A-pillars while the centre of the view stays legible.
+      const nearPillar=this.random()<.72;
+      let x;
+      if(nearPillar){
+        const side=this.random()<.5?-1:1;
+        x=side*(.27+.445*Math.pow(this.random(),.62));
+      }else{
+        x=(this.random()*1.42-.71)*.9;
+      }
+      const edge=Math.min(1,Math.max(0,(Math.abs(x)-.28)/.43));
+      const size=(.0052+.0145*this.random()**2)*(1-.18*(1-edge));
+      drops.push({x,y:this.random()*.63,size,life:.6+this.random()*1.35});
     }
     let count=0;
     for(const drop of drops){
@@ -90,28 +107,71 @@ export class Windscreen{
 
 // A single, precomputed mask in glass coordinates. The two clean arcs share
 // the pivots and blade length used by the droplet simulation.
-function film(pivots){
-  const w=768,h=320,data=new Uint8Array(w*h*4);
+let cachedFilm;
+function filmPixels(pivots,w,h){
+  const key=pivots.join(',');
+  if(cachedFilm?.key===key)return cachedFilm.data;
+  const data=new Uint8Array(w*h*4);
   let seed=3187;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
     const x=(i+.5)/w*1.52-.76,y=(j+.5)/h*.65;
-    let mist=.43;
+    const edgeWeight=Math.pow(Math.min(1,Math.abs(x)/.72),2.15);
+    let mist=.025+.31*edgeWeight+.025*Math.pow(Math.max(0,(y-.52)/.13),1.5);
+    let trace=0;
     for(const pivot of pivots){
       const dx=x-pivot;
-      if(dx<.13*y)continue;
+      if(dx<.13*y||Math.abs(dx)>.65)continue;
       const r=Math.sqrt(dx*dx+y*y);
-      if(r>.633||r<.1)continue;
+      if(r>.635||r<.1)continue;
       const line=Math.sin(r*475)*Math.sin(r*153);
-      const streak=.065+.05*line+.024*Math.sin(824*r);
-      const edge=Math.min(1,Math.abs(.60-r)*66);
-      mist=Math.min(mist,(r>.606?.39:streak)*edge+.65*(1-edge));
+      const clean=Math.min(1,Math.max(0,(.607-r)/.018));
+      if(clean>0){
+        const swept=.010+.035*(.5+.5*line)+.010*Math.sin(824*r);
+        mist=mist*(1-clean)+Math.min(mist,swept)*clean;
+      }
+      // A thin wet ridge and uneven contact line left at the blade's outer tip.
+      const ridge=Math.exp(-Math.pow((r-.607)/.0045,2));
+      trace=Math.max(trace,ridge*(.13+.10*(.5+.5*line)));
     }
+    mist=Math.min(1,mist+trace);
     const p=(j*w+i)*4;
-    data[p]=149;data[p+1]=172;data[p+2]=190;
-    data[p+3]=255*mist*(.33+.67*rand());
+    data[p]=149;data[p+1]=174;data[p+2]=194;
+    data[p+3]=255*mist*(.34+.66*rand());
   }
-  const map=new THREE.DataTexture(data,w,h);
+  // Deterministic micro-beads cluster along both pillars in the static film.
+  const cw=7,ch=7;
+  const hash=(a,b)=>{let s=Math.imul(a+374761393,668265263)^Math.imul(b+1274126177,2246822519);s=(s^(s>>>13))*1274126177;return ((s^(s>>>16))>>>0)/4294967296;};
+  for(let cy=0;cy<Math.floor(h/ch);cy++)for(let cx=0;cx<Math.floor(w/cw);cx++){
+    const px=(cx+.18+.64*hash(cx,cy))*cw;
+    const py=(cy+.16+.68*hash(cx+911,cy+37))*ch;
+    const x=(px/w)*1.52-.76,y=(py/h)*.65;
+    const edge=Math.min(1,Math.max(0,(Math.abs(x)-.29)/.38));
+    if(edge<.03||hash(cx+503,cy+719)>.22+.52*edge)continue;
+    const radius=.7+hash(cx+41,cy+97)*2.15;
+    const cx0=Math.round(px),cy0=Math.round(py);
+    const xmin=Math.max(0,Math.floor(cx0-radius-1)),xmax=Math.min(w-1,Math.ceil(cx0+radius+1));
+    const ymin=Math.max(0,Math.floor(cy0-radius-1)),ymax=Math.min(h-1,Math.ceil(cy0+radius+1));
+    for(let j=ymin;j<=ymax;j++)for(let i=xmin;i<=xmax;i++){
+      const u=(i-cx0)/radius,v=(j-cy0)/radius,d2=u*u+v*v;
+      if(d2>=1)continue;
+      const rim=Math.pow(1-d2,.45);
+      const hl=Math.max(0,1-Math.hypot(i-cx0+radius*.35,j-cy0+radius*.4)/Math.max(.6,radius*.55));
+      const p=(j*w+i)*4;
+      data[p]=Math.min(255,data[p]+30*hl+12*rim);
+      data[p+1]=Math.min(255,data[p+1]+42*hl+18*rim);
+      data[p+2]=Math.min(255,data[p+2]+54*hl+22*rim);
+      data[p+3]=Math.min(255,data[p+3]+(18+92*edge)*rim*(.55+.45*hash(i,j)));
+    }
+  }
+  cachedFilm={key,data};
+  return data;
+}
+
+function film(pivots){
+  // Reuse static pixels on restart, but keep disposable textures scene-local.
+  const w=768,h=320;
+  const map=new THREE.DataTexture(filmPixels(pivots,w,h),w,h);
   map.generateMipmaps=true;
   map.magFilter=THREE.LinearFilter;
   map.minFilter=THREE.LinearMipmapLinearFilter;

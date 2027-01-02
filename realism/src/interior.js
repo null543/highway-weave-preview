@@ -105,35 +105,70 @@ export function createInterior() {
   const rimGeo = new THREE.TorusGeometry(0.18, 0.022, 16, 96);
   const pos = rimGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const angle = Math.atan2(y, x);
     const grip = Math.exp(-Math.pow((angle - 0.32) / 0.18, 2)) +
       Math.exp(-Math.pow((angle - Math.PI + 0.32) / 0.18, 2));
     const inset = 0.013 * grip * Math.max(0, (0.18 - Math.hypot(x, y)) / 0.022);
+    // An oval, thumb-padded cross-section: flatter on the face, deeper at the grip.
     pos.setXYZ(i, x - inset * Math.cos(angle), y - inset * Math.sin(angle) +
-      0.018 * Math.pow(Math.max(0, -Math.sin(angle)), 16), pos.getZ(i));
+      0.018 * Math.pow(Math.max(0, -Math.sin(angle)), 16),
+      z * (0.86 + 0.06 * grip) + 0.0014);
   }
   rimGeo.computeVertexNormals();
   const leather = document.createElement('canvas');
   leather.width = 512;
   leather.height = 64;
   const ctx = leather.getContext('2d');
-  ctx.fillStyle = '#292a2c';
+  const leatherGrain = ctx.createLinearGradient(0, 0, 0, 64);
+  leatherGrain.addColorStop(0, '#17181b');
+  leatherGrain.addColorStop(.16, '#303134');
+  leatherGrain.addColorStop(.5, '#343437');
+  leatherGrain.addColorStop(.84, '#2a2b2e');
+  leatherGrain.addColorStop(1, '#141518');
+  ctx.fillStyle = leatherGrain;
   ctx.fillRect(0, 0, 512, 64);
-  for (let i = 0; i < 6500; i++) {
-    ctx.fillStyle = i % 2 ? '#ffffff12' : '#00000045';
-    ctx.fillRect(Math.random() * 512, Math.random() * 64, 1, 1);
+  let poreSeed = 91173;
+  const pore = () => ((poreSeed = Math.imul(poreSeed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  for (let i = 0; i < 9000; i++) {
+    const x = pore() * 512, y = pore() * 64;
+    ctx.fillStyle = i % 3 ? '#0000002c' : '#ffffff15';
+    ctx.fillRect(x, y, pore() > .8 ? 2 : 1, 1);
   }
-  for (let y = 3; y < 64; y += 6) {
-    for (let x = 0; x < 512; x += 6) {
-      if (Math.abs(Math.cos(x * Math.PI / 256)) < 0.79) continue;
-      ctx.fillStyle = '#101114';
-      ctx.fillRect(x + (y % 12 === 3 ? 3 : 0), y, 2, 2);
-    }
+  for (let i = 0; i < 190; i++) {
+    const x = pore() * 512, y = pore() * 64;
+    ctx.strokeStyle = '#0d0e1155';
+    ctx.lineWidth = .7;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 2 + pore() * 5, y + (pore() - .5) * 4);
+    ctx.stroke();
   }
-  ctx.fillStyle = '#d86d42';
-  for (let x = 0; x < 512; x += 8) ctx.fillRect(x, 23, 5, 1);
+  // Double saddle-stitch welt along the seam, with a recessed groove and raised thread.
+  ctx.fillStyle = '#0a0b0eaa';
+  ctx.fillRect(0, 22, 512, 3);
+  ctx.fillStyle = '#ffffff16';
+  ctx.fillRect(0, 20, 512, 1);
+  for (let x = 0; x < 512; x += 7) {
+    ctx.fillStyle = '#9b4d2d';
+    ctx.fillRect(x, 21, 4.5, 1.2);
+    ctx.fillStyle = '#e07a48';
+    ctx.fillRect(x + .4, 20.8, 3.7, .9);
+  }
+  for (let x = 0; x < 512; x += 7) {
+    ctx.fillStyle = '#7f3f27';
+    ctx.fillRect(x + 3, 24.4, 4.2, 1);
+  }
+  ctx.fillStyle = '#0b0c0fbb';
+  ctx.fillRect(0, 44, 512, 1);
+  // Raised twelve-o'clock centring marker, bound with two pitch lines.
+  ctx.fillStyle = '#b85f3c';
   ctx.fillRect(124, 0, 8, 64);
+  ctx.fillStyle = '#e58a58';
+  ctx.fillRect(126, 0, 2, 64);
+  ctx.fillStyle = '#141519';
+  ctx.fillRect(122, 0, 2, 64);
+  ctx.fillRect(134, 0, 2, 64);
   // Grip shadows wrap across the UV seam at three o'clock.
   for(const x of [16,240,528]){
     const shadow=ctx.createLinearGradient(x-32,0,x+32,0);
@@ -146,7 +181,12 @@ export function createInterior() {
   }
   const skin = new THREE.CanvasTexture(leather);
   skin.colorSpace = THREE.SRGBColorSpace;
-  mount(rimGeo, new THREE.MeshStandardMaterial({ map: skin, roughness: 0.64 }));
+  skin.anisotropy = 4;
+  const rimMaterial = new THREE.MeshStandardMaterial({
+    map: skin, bumpMap: skin, bumpScale: 0.0007,
+    roughness: 0.6, metalness: 0.02, emissive: 0x0b0705
+  });
+  mount(rimGeo, rimMaterial);
 
   const blade = new THREE.Shape();
   blade.moveTo(0.03, 0.017);
@@ -236,6 +276,7 @@ export function createInterior() {
     padding:mats.dash,
     group,
     wheel,
+    rimMaterial,
     wiperL,
     wiperR,
     eyeX: -.3,

@@ -3,22 +3,36 @@ import {bayOffset} from './route.js';
 
 const heights={coupe:1.37,sedan:1.47,wagon:1.57,cross:1.68,van:1.91,cargo:1.91,truck:3.12};
 
-// A small projected rear view avoids rendering the whole city a second time.
+// A pair of projected rear views share one small CanvasTexture atlas: the broad,
+// straight-ahead overhead mirror on the left and the narrower wing mirror on the
+// right. The wing view is biased toward the adjacent lanes so a passed car slides
+// out of the centre mirror and into the side glass instead of popping away.
 export class RearView {
   constructor(cabin){
     const c=document.createElement('canvas');
-    c.width=384;c.height=104;
+    c.width=576;c.height=104;
+    this.canvas=c;
     this.g=c.getContext('2d');
     if(!this.g.roundRect)this.g.roundRect=this.g.rect;
     this.texture=new THREE.CanvasTexture(c);
     this.texture.colorSpace=THREE.SRGBColorSpace;
+    this.texture.wrapS=THREE.ClampToEdgeWrapping;
+    this.texture.wrapT=THREE.ClampToEdgeWrapping;
     this.texture.generateMipmaps=false;
     this.texture.minFilter=THREE.LinearFilter;
+    this.texture.magFilter=THREE.LinearFilter;
     const wing=cabin.getObjectByName('wing-mirror');
-    if(wing)wing.material.map=this.texture;
+    if(wing){
+      wing.material.map=this.texture;
+      wing.material.toneMapped=false;
+      wing.material.needsUpdate=true;
+      this.mapUV(wing.geometry,2/3+.0015,.9985);
+    }
     this.frame=new THREE.Group();
-    const mirror=new THREE.Mesh(new THREE.PlaneGeometry(.246,.0666),
-      new THREE.MeshBasicMaterial({map:this.texture,alphaTest:.5,toneMapped:false}));
+    const mirrorGeometry=new THREE.PlaneGeometry(.246,.0666);
+    this.mapUV(mirrorGeometry,.0015,2/3-.0015);
+    const mirror=new THREE.Mesh(mirrorGeometry,
+      new THREE.MeshBasicMaterial({map:this.texture,toneMapped:false}));
     const stalk=new THREE.Mesh(new THREE.BoxGeometry(.016,.36,.016),
       new THREE.MeshStandardMaterial({color:0x151820}));
     stalk.position.set(0,.199,-.012);
@@ -37,6 +51,16 @@ export class RearView {
       g.fillStyle='#ffcb8977';
       for(let y=top+3;y<44;y+=7)g.fillRect(x+2,y,6,2);
     }
+  }
+  mapUV(geometry,u0,u1){
+    const uv=geometry.attributes.uv;
+    if(!uv)return;
+    for(let i=0;i<uv.count;i++){
+      const u=uv.getX(i), v=uv.getY(i);
+      uv.setX(i,u0+u*(u1-u0));
+      uv.setY(i,v);
+    }
+    uv.needsUpdate=true;
   }
   update(run,dt){
     const {cockpit,playerX,traffic}=run;
@@ -66,27 +90,43 @@ export class RearView {
       if(rival.d<0)this.track(rival,0);
       else this.cars.delete(rival);
     }
+    this.ordered.length=0;
+    for(const car of this.cars.values())this.ordered.push(car);
+    this.ordered.sort((a,b)=>a.d-b.d);
+
     const g=this.g;
     const slope=road.slopeAt(0),origin=road.xAt(0)+playerX;
-    const scale=d=>206/(d+2.6);
-    const center=d=>192+(road.xAt(-d)-origin+d*slope)*scale(d);
-    const ground=d=>44+1.35*scale(d);
     const tube=road.tunnel>.5;
-    g.clearRect(0,0,384,104);
+    g.clearRect(0,0,576,104);
+    this.drawRegion(g,0,384,{bias:0,mag:206,angle:0},road,s,slope,origin,tube);
+    this.drawRegion(g,384,192,{bias:52,mag:152,angle:1},road,s,slope,origin,tube);
+    this.texture.needsUpdate=true;
+  }
+  drawRegion(g,x0,w,view,road,s,slope,origin,tube){
+    const centers=this.centers;
+    const scale=d=>view.mag/(d+2.6);
+    const center=d=>w/2+view.bias+(road.xAt(-d)-origin+d*slope)*scale(d);
+    const ground=d=>44+1.35*scale(d);
     g.save();
-    g.beginPath();g.roundRect(0,0,384,104,19);g.clip();
-    g.fillStyle='#0d111a';g.fillRect(0,0,384,104);
-    g.strokeStyle='#242c3c';g.lineWidth=3;
-    g.beginPath();g.roundRect(1.5,1.5,381,101,18);g.stroke();
+    g.beginPath();
+    g.rect(x0,0,w,104);
+    g.clip();
+    g.translate(x0,0);
+    // Use native atlas pixels on both axes to preserve vehicle proportions.
+    g.fillStyle='#0d111a';
+    g.fillRect(0,0,w,104);
+    g.strokeStyle=view.angle?'#1c2535':'#242c3c';
+    g.lineWidth=3;
+    g.beginPath();g.roundRect(1.5,1.5,w-3,101,18);g.stroke();
     g.fillStyle='#2ef28a';
-    g.beginPath();g.arc(192,100,1.6,0,Math.PI*2);g.fill();
-    g.beginPath();g.roundRect(5,5,374,94,15);g.clip();
+    g.beginPath();g.arc(w/2,100,1.6,0,Math.PI*2);g.fill();
+    g.beginPath();g.roundRect(5,5,w-10,94,15);g.clip();
     const sky=g.createLinearGradient(0,0,0,48);
     sky.addColorStop(0,tube?'#131a23':s.skyTop.getStyle());
     sky.addColorStop(1,tube?'#717985':s.skyHorizon.getStyle());
-    g.fillStyle=sky;g.fillRect(0,0,384,104);
+    g.fillStyle=sky;g.fillRect(0,0,w,104);
     if(!tube&&bayOffset(road.scroll)<0){
-      g.drawImage(this.skyline,slope*100-36,0);
+      g.drawImage(this.skyline,slope*100-36-(view.angle?22:0),0);
     }
     const line=(x,y,X,Y,w,color)=>{
       g.strokeStyle=color;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke();
@@ -95,19 +135,18 @@ export class RearView {
     asphalt.addColorStop(0,tube?'#45474d':s.skyHorizon.getStyle());
     asphalt.addColorStop(.32,'#252936');
     asphalt.addColorStop(1,'#141720');
-    g.fillStyle=asphalt;g.fillRect(0,44,384,60);
+    g.fillStyle=asphalt;g.fillRect(0,44,w,60);
     // Four filled strips replace 124 separately stroked segments.
-    const centers=this.centers;
     for(let i=0;i<32;i++)centers[i]=center(i*2);
     const strip=(offset,width,height)=>{
       g.beginPath();
       for(let i=31;i>=0;i--){
         const k=scale(i*2);
-        g.lineTo(centers[i]+(offset-width)*k,44+(1.35-height)*k);
+        g.lineTo(centers[i]+(offset-width)*k,44+(1.35-height)*scale(i*2));
       }
       for(let i=0;i<32;i++){
         const k=scale(i*2);
-        g.lineTo(centers[i]+(offset+width)*k,44+(1.35-height)*k);
+        g.lineTo(centers[i]+(offset+width)*k,44+(1.35-height)*scale(i*2));
       }
       g.fill();
     };
@@ -117,13 +156,15 @@ export class RearView {
       g.fillStyle='#939aa6';strip(side*5.8,.15,.78);
     }
     for(let d=(road.scroll+24)%12;d<60;d+=12){
-      for(const l of [-2.4,0,2.4])line(center(d)+l*scale(d),ground(d),
-        center(d+4)+l*scale(d+4),ground(d+4),.1*scale(d),'#bebec7');
+      for(const l of [-2.4,0,2.4]){
+        const a=scale(d),b=scale(d+4);
+        line(center(d)+l*a,ground(d),center(d+4)+l*b,ground(d+4),.1*scale(d),'#bebec7');
+      }
     }
     for(let d=(road.scroll+24)%18;d<62;d+=18){
       const k=scale(d);
       for(const side of [-1,1]){
-        const x=center(d)+side*4.5*k,y=ground(d)-(tube?4.7:6.8)*k;
+        const x=center(d)+side*4.4*k,y=ground(d)-(tube?4.7:6.8)*k;
         g.fillStyle=tube?'#bcf7ff':'#ffe6b4';
         g.fillRect(x-k*.48,y,k,.22*k);
         g.fillStyle='#fff3c42b';g.fillRect(x-k*.8,y-k*.16,k*1.6,.6*k);
@@ -133,17 +174,17 @@ export class RearView {
         }
       }
     }
-    this.ordered.length=0;
-    for(const car of this.cars.values())this.ordered.push(car);
-    this.ordered.sort((a,b)=>a.d-b.d);
     for(const car of this.ordered){
       const d=-car.d;
-      this.drawCar(center(d)+car.x*scale(d),ground(d),scale(d),car,s.wet);
+      const ck=scale(d);
+      this.drawCar(center(d)+car.x*ck,ground(d),ck,car,s.wet);
     }
-    const tint=g.createLinearGradient(0,0,384,80);
-    tint.addColorStop(0,'#83deff30');tint.addColorStop(.4,'#c7e3ff0a');tint.addColorStop(1,'#33528844');
-    g.fillStyle=tint;g.fillRect(0,0,384,104);g.restore();
-    this.texture.needsUpdate=true;
+    const tint=g.createLinearGradient(0,0,w,80);
+    tint.addColorStop(0,view.angle?'#6acfff38':'#83deff30');
+    tint.addColorStop(.4,'#c7e3ff0a');
+    tint.addColorStop(1,view.angle?'#2a4b884a':'#33528844');
+    g.fillStyle=tint;g.fillRect(0,0,w,104);
+    g.restore();
   }
   track(car,closing){
     const view=this.cars.get(car)||{color:car.group.getObjectByName('paint').material.color.getStyle()};
@@ -180,6 +221,10 @@ export class RearView {
         g.fillStyle='#f6ffff';g.fillRect(x-.19,-.69,.38,.13);
       }
       if(wet>.2)g.fillRect(x-.09,.06,.18,.27*wet);
+    }
+    if(wet>.2){
+      g.fillStyle='#d7e7ff18';
+      g.beginPath();g.ellipse(0,.24,1.02,.18,0,0,Math.PI*2);g.fill();
     }
     g.restore();
   }
