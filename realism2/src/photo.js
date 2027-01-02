@@ -12,10 +12,20 @@ function repeat(texture,x,y){
   texture.anisotropy=2;
   return texture;
 }
-async function models(){
+async function loadModel(url){
   const [{GLTFLoader},{MeshoptDecoder}]=await Promise.all([
     import('three/addons/loaders/GLTFLoader.js'),import('three/addons/libs/meshopt_decoder.module.js')]);
-  const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(file('night-gt.glb'));
+  const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+  return scene;
+}
+async function gloveModel(){
+  const glove=await loadModel(new URL('../assets/astra/driver-glove.glb',import.meta.url).href);
+  if(!glove.getObjectByName('Palm')?.isMesh)throw Error('Missing glove palm');
+  glove.traverse(part=>{if(part.geometry)shared.add(part.geometry)});
+  return {glove};
+}
+async function models(){
+  const scene=await loadModel(file('night-gt.glb'));
   const body=scene.getObjectByName('GTBody').geometry;
   const dash=scene.getObjectByName('GTDash').geometry;
   if(!body.index||!dash.attributes.color||!dash.attributes.uv)throw Error('Incomplete GT mesh');
@@ -57,7 +67,7 @@ async function aggregate(){
 }
 export async function preparePhoto(renderer){
   const pending={};
-  const jobs=[models(),environment(),surfaces(renderer),aggregate()].map(task=>
+  const jobs=[models(),gloveModel(),environment(),surfaces(renderer),aggregate()].map(task=>
     task.then(loaded=>Object.assign(pending,loaded)).catch(error=>console.warn('Photo fallback',error)));
   let timer;
   await Promise.race([Promise.all(jobs),new Promise(resolve=>{timer=setTimeout(resolve,15000)})]);
