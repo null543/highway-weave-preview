@@ -1,4 +1,5 @@
 import {soundWalls} from './soundWalls.js';
+import {enhanceBarrierMaterial,createRetroreflectorMaterial} from './gemini/roadside.js';
 import {RoadLight} from './roadLight.js';
 import {nightCity,nearTower} from './nightCity.js';
 import {glintTexture} from './wetRoad.js';
@@ -131,6 +132,7 @@ export class Highway {
     this.light.bind(this.roadMat,'asphalt');
     this.light.bind(this.lineMat,'stripe');
     this.light.bind(this.railMat,'rail');
+    enhanceBarrierMaterial(this.railMat);
     this.light.bind(this.shoulderMat,'shoulder');
     this.terrainMat.map=this.roadMat.map;
     this.light.bind(this.terrainMat,'sidewalk');
@@ -202,7 +204,7 @@ export class Highway {
         material: this.railMat,
         mode: 'wall',
         offsetX: side * (ROAD_HALF + 1.05),
-        uvScale:1/4.5,
+        uvScale:1/18,
         y: -.05,
         yTop: 0.78
       });
@@ -312,9 +314,9 @@ export class Highway {
     };
     const streakGeo=new THREE.PlaneGeometry(.82,11).rotateX(-Math.PI/2);
     this.streaks=new THREE.InstancedMesh(streakGeo,streak,LAMP_COUNT);
-    this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.145,.09,.44),
-      new THREE.MeshBasicMaterial({color:0xffffff}),LAMP_COUNT);
-    const markerLeft=new THREE.Color(0xe4f5ff),markerRight=new THREE.Color(0xffb648);
+    this.markers=new THREE.InstancedMesh(new THREE.BoxGeometry(.055,.11,.08),
+      createRetroreflectorMaterial(this.light),LAMP_COUNT);
+    const markerLeft=new THREE.Color(0xe4f5ff),markerRight=new THREE.Color(0xffb448);
     for(let i=0;i<LAMP_COUNT;i++)this.markers.setColorAt(i,i%2===0?markerLeft:markerRight);
     this.markers.instanceColor.needsUpdate=true;
     for (const mesh of [this.markers,this.poles, this.arms, this.heads, this.halos,this.streaks]) {
@@ -392,10 +394,17 @@ export class Highway {
       this.lampD[i] = d;
 
       const markerD=d+LAMP_STEP/2;
-      if(bayOffset(this.scroll+markerD)>=0||tunnelAt(this.scroll+markerD)>=0){
+      const side=this.lampSide[i];
+      const markerAbs=this.scroll+markerD;
+      const idx=Math.round(markerAbs/LAMP_STEP);
+      const bendDelta=this.slopeAt(markerD+9)-this.slopeAt(markerD-9);
+      const outerCurve=Math.abs(bendDelta)>.10&&side===-Math.sign(bendDelta);
+      const staggered=((idx+(side<0?0:1))%2+2)%2===0;
+      if(markerD<-6||markerD>112||bayOffset(markerAbs)>=0||tunnelAt(markerAbs)>=0||(!staggered&&!outerCurve)){
         this.matrix.makeScale(0,0,0);
       }else{
-        this.matrix.makeTranslation(this.xAt(markerD)+this.lampSide[i]*(ROAD_HALF+1.01),.81,-markerD);
+        this.matrix.makeRotationY(-Math.atan(this.slopeAt(markerD)));
+        this.matrix.setPosition(this.xAt(markerD)+side*(ROAD_HALF+1.00),.825,-markerD);
       }
       this.markers.setMatrixAt(i,this.matrix);
       if(bayOffset(this.scroll+d)>=0){
@@ -403,7 +412,6 @@ export class Highway {
         for(const mesh of [this.poles,this.arms,this.heads,this.halos,this.streaks])mesh.setMatrixAt(i,this.matrix);
         continue;
       }
-      const side = this.lampSide[i];
       const centre = this.xAt(d);
       const z = -d;
       const poleX = side * (ROAD_HALF + 1.7);
@@ -427,7 +435,7 @@ export class Highway {
       this.streaks.setMatrixAt(i,this.matrix);
     }
     this.markers.instanceMatrix.needsUpdate=true;
-    this.markers.visible=s.lamp+this.tunnel>.1;
+    this.markers.visible=s.lamp+this.tunnel>.05||s.rain>.15;
     if(Math.abs(nearest)>LAMP_STEP/2)nearest=LAMP_STEP/2;
     const t=this.tunnel;
     this.wash.color.copy(this.lampOn).lerp(this.cool,t);

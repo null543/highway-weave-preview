@@ -211,22 +211,78 @@ export function canopy(){
 }
 
 export function barrier(){
+  // 256×1024 seamless texture covering 4 precast concrete Jersey barrier slabs
+  // (4 × 4.5 m = 18 m longitudinal repeat along Y). X=0 is base, X=256 is top.
   const c=document.createElement('canvas');
-  c.width=128;c.height=512;
+  c.width=256;c.height=1024;
   const g=c.getContext('2d');
-  const shade=g.createLinearGradient(0,0,128,0);
-  for(const [x,color] of [[0,'#38383d'],[.12,'#666975'],[.27,'#adb1b5'],[.32,'#767984'],[.86,'#bdc1c6'],[.92,'#656675'],[.96,'#d0d5df'],[1,'#737686']])shade.addColorStop(x,color);
-  g.fillStyle=shade;g.fillRect(0,0,128,512);
+  const shade=g.createLinearGradient(0,0,256,0);
+  // Base splash grime -> Jersey toe bevel -> weathered concrete -> top coping reveal.
+  for(const [x,color] of [
+    [0,'#1f2024'],[.11,'#32343a'],[.22,'#50545d'],[.30,'#8d939c'],
+    [.36,'#747983'],[.62,'#9aa0a9'],[.83,'#aeb4bc'],[.87,'#555963'],
+    [.92,'#9ea5af'],[.96,'#c5cbd4'],[1,'#6d727e']
+  ])shade.addColorStop(x,color);
+  g.fillStyle=shade;g.fillRect(0,0,256,1024);
+
   let seed=5;
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  g.fillStyle='rgba(16,14,10,.11)';
-  for(let i=0;i<3500;i++)g.fillRect(random()*128,random()*512,random()*6,1+random()*2);
-  for(let i=0;i<20;i++)g.fillRect(15,random()*512,random()*100,1+random()*4);
-  g.fillStyle='#252a31';g.fillRect(0,0,128,4);
-  for(const y of [65,445])for(const x of [51,100]){
-    g.fillStyle='#d3d4d7';g.fillRect(x-1,y,5,5);
-    g.fillStyle='#414148';g.fillRect(x,y,5,5);
+
+  // Four distinct precast slab pour variations + chamfered anti-aliased expansion joints.
+  for(let slab=0;slab<4;slab++){
+    const sy=slab*256;
+    const tone=[0,-9,7,-5][slab];
+    g.fillStyle=tone>=0?`rgba(220,224,232,${tone/255})`:`rgba(20,22,28,${-tone/255})`;
+    g.fillRect(0,sy,256,256);
+
+    // Subtle rain runoff streaks from top coping down the concrete face.
+    for(let i=0;i<16;i++){
+      const yy=sy+8+random()*240;
+      const len=45+random()*175;
+      const thick=3+random()*9;
+      g.fillStyle=`rgba(18,18,22,${.05+random()*.08})`;
+      g.fillRect(256-len,yy,len,thick);
+    }
+
+    // Formwork tie-rod plugs at real scale (~2.5 cm recess).
+    for(const ty of [sy+52,sy+204])for(const tx of [104,194]){
+      g.fillStyle='rgba(26,28,34,.55)';
+      g.beginPath();g.arc(tx,ty,4.2,0,Math.PI*2);g.fill();
+      g.fillStyle='rgba(168,174,182,.35)';
+      g.beginPath();g.arc(tx+1,ty+1,2.2,0,Math.PI*2);g.fill();
+    }
+
+    // Faint bumper-height tire/rub scuffs.
+    for(let i=0;i<4;i++){
+      g.fillStyle='rgba(18,16,16,.09)';
+      g.fillRect(92+random()*48,sy+random()*220,8+random()*14,22+random()*56);
+    }
+
+    // Soft anti-aliased expansion joint (real ~2.5 cm chamfer) + base drainage notch.
+    const jg=g.createLinearGradient(0,sy-5,0,sy+6);
+    jg.addColorStop(0,'rgba(22,24,28,0)');
+    jg.addColorStop(.5,'rgba(18,20,26,.68)');
+    jg.addColorStop(1,'rgba(22,24,28,0)');
+    g.fillStyle=jg;g.fillRect(0,sy-5,256,11);
+    g.fillStyle='rgba(14,15,18,.78)';g.fillRect(0,sy+122,16,18);
+    // Steel splice-plate bolts near top coping joint.
+    for(const by of [sy+12,sy+242])for(const bx of [222,238]){
+      g.fillStyle='#242830';g.fillRect(bx-1,by-1,6,6);
+      g.fillStyle='#b4bcc6';g.fillRect(bx,by,4,4);
+    }
   }
+
+  // Mottled road-spray grime & wet residue at base contact with asphalt.
+  for(let i=0;i<2200;i++){
+    const gx=random()*66;
+    const alpha=(1-gx/66)*(.08+random()*.22);
+    g.fillStyle=`rgba(14,13,11,${alpha.toFixed(3)})`;
+    g.fillRect(gx,random()*1024,4+random()*12,2+random()*6);
+  }
+  // Fine weathered concrete pitting across full height.
+  g.fillStyle='rgba(16,14,12,.09)';
+  for(let i=0;i<4200;i++)g.fillRect(random()*256,random()*1024,1+random()*4,1+random()*3);
+
   const texture=new THREE.CanvasTexture(c);
   texture.colorSpace=THREE.SRGBColorSpace;
   texture.wrapT=THREE.RepeatWrapping;

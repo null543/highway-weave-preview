@@ -1,61 +1,74 @@
 import * as THREE from 'three';
 import {bayOffset} from './route.js';
 import {tunnelAt} from './tunnel.js';
+import {acousticAtlas,enhanceSoundWallMaterial} from './gemini/roadside.js';
 
 // Ribbed acoustic panels along the exposed approach sections. All panels
-// share a single draw and are positioned by absolute distance for replay.
+// share one instanced draw, all 3D H-beam uprights share a second draw,
+// and every pose/variant is derived from absolute route distance for replay.
 export function soundWalls(road){
-  const canvas=document.createElement('canvas');
-  canvas.width=512;canvas.height=192;
-  const g=canvas.getContext('2d');
-  const face=g.createLinearGradient(0,0,0,192);
-  face.addColorStop(0,'#383d49');
-  face.addColorStop(.14,'#8894a5');
-  face.addColorStop(.87,'#4c5868');
-  face.addColorStop(1,'#2c3039');
-  g.fillStyle=face;g.fillRect(0,0,512,192);
-  for(let i=6;i<192;i+=5){
-    g.fillStyle='#242933';g.fillRect(0,i,512,1);
-    g.fillStyle='#a2abb9';g.fillRect(0,i+1,512,1);
-  }
-  for(const x of [0,256]){
-    g.fillStyle='#1d2534';g.fillRect(x,0,16,192);
-    g.fillStyle='#626e83';g.fillRect(x,0,11,192);
-    g.fillStyle='#bac3c8';g.fillRect(x,0,2,192);
-  }
-  g.fillStyle='#171d2a';g.fillRect(0,0,512,7);
-  g.fillStyle='#adc4ce';g.fillRect(0,0,512,3);
-  const map=new THREE.CanvasTexture(canvas);
-  map.colorSpace=THREE.SRGBColorSpace;
-  map.anisotropy=4;
-  const mat=new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:.56});
+  const map=acousticAtlas();
+  const mat=new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:.58,metalness:.14});
   road.light.bind(mat,'rail');
-  const walls=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),mat,116);
+  enhanceSoundWallMaterial(mat);
+
+  const wallCap=148,postCap=160;
+  const geo=new THREE.PlaneGeometry(1,1);
+  const variants=new Float32Array(wallCap);
+  const variantAttr=new THREE.InstancedBufferAttribute(variants,1);
+  geo.setAttribute('panelVariant',variantAttr);
+  const walls=new THREE.InstancedMesh(geo,mat,wallCap);
   walls.frustumCulled=false;
   walls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   walls.name='acoustic-panels';
   road.root.add(walls);
+
+  const postMat=new THREE.MeshStandardMaterial({color:0x3b4452,roughness:.58,metalness:.35});
+  road.light.bind(postMat,'rail');
+  const posts=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),postMat,postCap);
+  posts.frustumCulled=false;
+  posts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  posts.name='acoustic-posts';
+  road.root.add(posts);
+
   const pose=new THREE.Object3D();
+  const postPose=new THREE.Object3D();
   return ()=>{
-    let count=0;
-    const first=Math.floor((road.scroll-22)/4.5);
-    for(let i=first;i<first+58;i++){
+    let count=0,postCount=0;
+    const first=Math.floor((road.scroll-24)/4.5);
+    for(let i=first;i<first+74;i++){
       const start=i*4.5;
       if(bayOffset(start)>=0||bayOffset(start+4.5)>=0||tunnelAt(start)>=0||tunnelAt(start+4.5)>=0)continue;
       const d=start-road.scroll;
       const x=road.xAt(d),dx=road.xAt(d+4.5)-x;
-      pose.rotation.y=-Math.atan2(4.5,dx);
+      const yaw=-Math.atan2(4.5,dx);
+      const span=Math.hypot(4.5,dx)+.008;
+      pose.rotation.y=yaw;
+      postPose.rotation.y=yaw;
       for(const side of [-1,1]){
         const phase=((i+(side<0?6:0))%23+23)%23;
         if(phase>=17)continue;
+        if(count>=wallCap)continue;
         const h=phase<2||phase>=15?.69:1.26;
+        const variant=(((Math.imul(i,2654435761)>>>0)+(side<0?1:3))&3);
+        variants[count]=variant;
         pose.position.set(x+dx*.5+side*6.11,.7+h*.5,-d-2.25);
-        pose.scale.set(Math.hypot(4.5,dx)+.005,h,1);
+        pose.scale.set(span,h,1);
         pose.updateMatrix();
         walls.setMatrixAt(count++,pose.matrix);
+        // Real-scale 3D H-beam upright at each panel joint.
+        if(postCount<postCap){
+          postPose.position.set(x+side*6.07,.72+h*.5,-d);
+          postPose.scale.set(.11,h+.06,.13);
+          postPose.updateMatrix();
+          posts.setMatrixAt(postCount++,postPose.matrix);
+        }
       }
     }
     walls.count=count;
+    posts.count=postCount;
     walls.instanceMatrix.needsUpdate=true;
+    variantAttr.needsUpdate=true;
+    posts.instanceMatrix.needsUpdate=true;
   };
 }
